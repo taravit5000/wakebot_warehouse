@@ -4,13 +4,9 @@ These are instructions for an AI assistant that can use the terminal on this com
 
 ## Your task
 
-Wakebot Warehouse is a ROS 2 Jazzy and Gazebo Harmonic simulation: a Mecanum robot in a warehouse. It is in this folder. The owner started it here and saw three problems:
+Wakebot Warehouse is a ROS 2 Jazzy and Gazebo Harmonic simulation: a Mecanum robot in a warehouse. It is in this folder, and something does not work well on this computer. First ask the owner what they see. Typical problems: it is slow, the view jumps when you drag with the mouse, or a program stops.
 
-1. The system is not stable.
-2. When you drag with the mouse to look around the robot, the view has glitches and errors.
-3. The notes in the window are not stable.
-
-Find out what happens on **this** computer, repair it, and prove with numbers that it is better. The version in this folder was tested on a computer **without** a graphics card, with Ubuntu 24.04. So look first at everything that is different here: graphics card, driver, screen, Ubuntu 22.04.
+Find out what happens on **this** computer, repair it, and prove with numbers that it is better. The project was tested on a computer **without** a graphics card, with Ubuntu 24.04. So look first at everything that is different here: graphics card, driver, screen, Ubuntu version.
 
 ## Rules
 

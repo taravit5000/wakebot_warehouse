@@ -1,6 +1,6 @@
 # Your first hour with ROS 2
 
-You need Wakebot Warehouse ([start here](../README.md#install)) and two terminals. Nothing can break: if something goes wrong, press Ctrl+C in the first terminal and start again.
+You need Wakebot Warehouse ([start here](../README.md#start)) and two terminals. Nothing can break: if something goes wrong, press Ctrl+C in the first terminal and start again.
 
 Every command here is a normal ROS 2 command. You use the same ones later with every other robot.
 

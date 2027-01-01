@@ -1,15 +1,34 @@
-# Make your own warehouse
+# Change the environment (optional)
 
-A warehouse is one small text file. Copy one, change the numbers, and build:
+The project has three warehouses: easy, medium and hard. If you want a different one, copy a settings file and change the numbers. The 3D world is then built for you. You don't need this for the lessons.
+
+<img src="media/easy_small.jpg" alt="The easy warehouse: 2 aisles, day" width="49%"> <img src="media/hard_small.jpg" alt="The hard warehouse: 6 aisles, night" width="49%">
+
+Both come from the same kind of file. Left: `aisles: 2`, `light: day`. Right: `aisles: 6`, `light: night`.
+
+**1. Copy a file**
 
 ```bash
 cp src/wakebot_warehouse/maps/easy.yaml src/wakebot_warehouse/maps/my_warehouse.yaml
-# change the numbers in my_warehouse.yaml with an editor
+```
+
+**2. Open `my_warehouse.yaml` in an editor and change some lines**
+
+```yaml
+name: my_warehouse
+aisles: 4
+light: night
+```
+
+**3. Build and start it**
+
+```bash
 colcon build
+source install/setup.bash
 ros2 launch wakebot_warehouse warehouse.launch.py map:=my_warehouse
 ```
 
-You get everything: the 3D warehouse, the signs, the labels, the map for Nav2 and the missions.
+## All settings
 
 | Setting | What it does |
 |---|---|

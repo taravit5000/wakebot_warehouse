@@ -18,6 +18,23 @@ These are always there. They have the usual names, as on other robots:
 
 The coordinate frames on `/tf` have the usual names: `map` (with Nav2 or SLAM), `odom`, `base_footprint`, and one for every sensor.
 
+```mermaid
+flowchart LR
+    you["your node"]
+    nav["Nav2"]
+    key["teleop_twist_keyboard"]
+    drive["drive<br>speed limits"]
+    control["ros2_control<br>mecanum_drive_controller"]
+    gz["Gazebo"]
+    sensors["lidar, cameras, IMU"]
+    you -- "/cmd_vel" --> drive
+    nav -- "/cmd_vel" --> drive
+    key -- "/cmd_vel" --> drive
+    drive --> control -- "wheel speeds" --> gz --> sensors
+    sensors -- "/scan, /camera/image, /imu" --> you
+    control -- "/odom, /tf" --> you
+```
+
 ## Start a warehouse
 
 ```bash
@@ -145,4 +162,4 @@ ros2 launch wakebot_warehouse easy.launch.py
 
 Or put this folder into the `src` folder of the workspace that you already have, for example `~/ros2_ws/src`.
 
-Update your system first, because the Python part of Gazebo only came into the ROS packages in September 2026. GitHub builds the project this way and runs the tests after every change, but without the Gazebo window. If you use it like this on a real PC, [tell us how it went](../CONTRIBUTING.md).
+Update your system first, because the Python part of Gazebo only came into the ROS packages in September 2026. GitHub builds the project this way and runs the tests after every change, but without the Gazebo window. If you use it like this on a real PC, [tell us how it went](CONTRIBUTING.md).
