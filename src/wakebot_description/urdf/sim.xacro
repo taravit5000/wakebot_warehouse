@@ -65,7 +65,9 @@
         <optical_frame_id>camera_optical_frame</optical_frame_id>
         <horizontal_fov>1.21</horizontal_fov>
         <image><width>$(arg camera_width)</width><height>${int($(arg camera_width) * 3 / 4)}</height><anti_aliasing>$(arg camera_smooth)</anti_aliasing></image>
-        <clip><near>0.1</near><far>10</far></clip>
+        <!-- Colour up to 60 m, distances only up to 10 m, like a real depth camera. With 10 m for both, far walls lose their colour -->
+        <clip><near>0.1</near><far>60</far></clip>
+        <depth_camera><clip><near>0.1</near><far>10</far></clip></depth_camera>
         <xacro:noise size="0.008"/>  <!-- 1 is white -->
       </camera>
     </sensor>
@@ -79,7 +81,7 @@
         <optical_frame_id>ptz_camera_optical_frame</optical_frame_id>
         <horizontal_fov>1.05</horizontal_fov>
         <image><width>$(arg camera_width)</width><height>${int($(arg camera_width) * 3 / 4)}</height><anti_aliasing>$(arg camera_smooth)</anti_aliasing></image>
-        <clip><near>0.01</near><far>20</far></clip>
+        <clip><near>0.01</near><far>60</far></clip>
         <xacro:noise size="0.008"/>
       </camera>
     </sensor>

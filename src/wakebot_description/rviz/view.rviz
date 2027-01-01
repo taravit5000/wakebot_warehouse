@@ -7,7 +7,7 @@ Visualization Manager:
       Enabled: true
       Description Source: Topic
       Description Topic: {Value: /robot_description, Durability Policy: Transient Local, Reliability Policy: Reliable, History Policy: Keep Last, Depth: 5}
-    - {Class: rviz_default_plugins/TF, Name: Frames, Enabled: false, Marker Scale: 0.3}
+    - {Class: rviz_default_plugins/TF, Name: Frames, Enabled: true, Show Names: false, Show Arrows: false, Marker Scale: 0.25}
   Global Options: {Fixed Frame: base_footprint, Background Color: 60; 62; 66}
   Tools:
     - Class: rviz_default_plugins/MoveCamera

@@ -453,3 +453,14 @@ def test_the_wheels_never_have_to_turn_faster_than_their_motors():
         assert a * y == pytest.approx(b * x)
     drive.command("code", type("m", (), dict(twist=type("t", (), dict(linear=type("v", (), dict(x=0.5, y=0.1)), angular=type("v", (), dict(z=0.0)))))))
     assert drive.want["code"] == [0.5, 0.1, 0.0]
+
+
+def test_the_cameras_see_the_farthest_wall(scene):
+    """Gazebo paints everything behind the range of a camera grey, so colour must reach across the whole hall."""
+    robot = ET.parse(f"{get_package_share_directory('wakebot_description')}/urdf/sim.xacro").getroot()
+    cameras = [s.find("camera") for s in robot.iter("sensor") if "camera" in s.get("type")]
+    assert len(cameras) == 2
+    west, south, east, north = scene["bounds"]
+    for camera in cameras:
+        assert float(camera.find("clip/far").text) > math.hypot(east - west, north - south) + 1
+    assert float(cameras[0].find("depth_camera/clip/far").text) == 10  # as a real depth camera
