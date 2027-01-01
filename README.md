@@ -17,6 +17,12 @@ I wanted to learn ROS 2 on something more advanced than a TurtleBot, so this rob
 
 When you start it, the robot just stands there. You get a normal Gazebo window and the usual topics, and the node that drives the robot is yours to write. If you'd like some guidance, there are six lessons. Nav2 and SLAM Toolbox are set up too.
 
+## Goal
+
+I want anyone to be able to learn ROS 2 with a realistic robot, without buying one. You clone the project, write your own code, and see the robot do it in a warehouse.
+
+I also hope that other people build on it, with new warehouses, new lessons, and one day the real robot.
+
 ## Install
 
 You need 64-bit Linux and about 8 GB of disk space.
