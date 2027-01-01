@@ -8,8 +8,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: prefix-dev/setup-pixi@v0.10.0
+      - uses: actions/checkout@v7
+      - uses: prefix-dev/setup-pixi@v0.11.4
       - run: |
           source setup.bash
           colcon build
@@ -24,12 +24,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           source /opt/ros/jazzy/setup.bash
           apt-get update
           rosdep update
           rosdep install --from-paths src --ignore-src -y
+          source /opt/ros/jazzy/setup.bash  # again: rosdep has just installed Gazebo
           colcon build
           source install/setup.bash
           colcon test

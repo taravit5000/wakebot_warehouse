@@ -129,6 +129,7 @@ On Ubuntu 24.04 with [ROS 2 Jazzy](https://docs.ros.org/en/jazzy/Installation.ht
 source /opt/ros/jazzy/setup.bash
 rosdep update
 rosdep install --from-paths src --ignore-src -y
+source /opt/ros/jazzy/setup.bash    # again, so that the terminal finds the Gazebo that rosdep installed
 colcon build
 source install/setup.bash
 ros2 launch wakebot_warehouse easy.launch.py
