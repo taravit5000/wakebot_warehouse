@@ -1,6 +1,6 @@
 # Credits
 
-Made by [Taravit](https://github.com/taravit5000) together with [Claude](https://claude.ai), the AI assistant from Anthropic. Claude worked on the code, the CAD model, the tests and the documentation.
+Made by [Taravit](https://github.com/taravit5000) with [Claude](https://claude.ai), the AI assistant from Anthropic.
 
 | | License |
 |---|---|

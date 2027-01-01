@@ -192,7 +192,7 @@ Bug reports, maps, lessons and translations are all welcome, [here is how](CONTR
 
 ## Who made this
 
-[Taravit](https://github.com/taravit5000), together with [Claude](https://claude.ai), the AI assistant from Anthropic. Claude worked on the code, the CAD model, the tests and the documentation.
+I'm [Taravit](https://github.com/taravit5000), and I made this project with [Claude](https://claude.ai), the AI assistant from Anthropic. I came up with the idea, decided what the robot and the warehouses should be like, and tried it out on my own PC.
 
 ## License
 
