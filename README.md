@@ -145,9 +145,8 @@ Add `nav:=true` to the launch command for Nav2, or `slam:=true` to make the map 
 
 **Next:** a robot arm with MoveIt 2, lessons for Nav2 and SLAM, and building the real robot.
 
-## Contributors
+## Who made this
 
-- **[Taravit](https://github.com/taravit5000)** — Project creator. I came up with the idea, chose the robot and warehouse designs, and tested the simulation on my PC.
-- **[Claude](https://claude.ai)** — AI assistant from Anthropic and [co-author of the README and guides](https://github.com/taravit5000/wakebot_warehouse/commit/18e46cd8b7ebabf72f74c9282ed10e321cbc8286).
+I'm [Taravit](https://github.com/taravit5000), and I made this project with [Claude](https://claude.ai), the AI assistant from Anthropic. I came up with the idea, decided what the robot and the warehouses should be like, and tried it out on my own PC.
 
 Free to use under [Apache 2.0](LICENSE). [Credits](docs/credits.md)
