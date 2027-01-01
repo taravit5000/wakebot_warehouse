@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Closes a warehouse that is still open, also one in the background: ros2 run wakebot_description close_old
+
+Two at once mix up: both move the same robot, and the window shows pictures of both. gazebo.launch.py runs this at every start.
+To really use two at once, give the second one another ROS_DOMAIN_ID and another GZ_PARTITION.
+"""
+
+import os
+import signal
+import sys
+import time
+
+
+def read(pid, file):
+    try:
+        with open(f"/proc/{pid}/{file}", "rb") as f:
+            return f.read().replace(b"\0", b" ").decode(errors="replace")
+    except OSError:  # it has just stopped, or it belongs to somebody else
+        return ""
+
+
+def world(pid):
+    """Programs talk to each other when these two are the same."""
+    words = read(pid, "environ").split()
+    return [next((w for w in words if w.startswith(k)), k) for k in ("ROS_DOMAIN_ID=", "GZ_PARTITION=")]
+
+
+def parent(pid):
+    return int(read(pid, "stat").rpartition(")")[2].split()[1] or 0) if read(pid, "stat") else 0
+
+
+def family():
+    """This program, and everything that started it."""
+    out, pid = [], os.getpid()
+    while pid > 1:
+        out.append(pid)
+        pid = parent(pid)
+    return out
+
+
+def find():
+    """The open warehouses: the programs that started them, and the programs that stayed behind alone."""
+    mine, here = family(), world(os.getpid())
+    launches, alone = set(), set()
+    for pid in (int(p) for p in os.listdir("/proc") if p.isdigit()):
+        text = read(pid, "cmdline")
+        gazebo = "gz sim" in text and "wakebot" in text
+        if not gazebo and not ("wakebot" in text and "--ros-args" in text) or pid in mine or world(pid) != here:
+            continue
+        above = parent(pid)
+        if gazebo and " launch " in read(above, "cmdline"):
+            launches.add(above)
+        elif above <= 1 or read(above, "comm").startswith("systemd") or gazebo:
+            alone.add(pid)
+    return launches - set(mine), alone
+
+
+def stop(pids, how):
+    for pid in pids:
+        try:
+            os.kill(pid, how)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    launches, alone = find()
+    if not launches and not alone:
+        sys.exit()
+    stop(launches, signal.SIGINT)  # the same as Ctrl+C in its terminal
+    end = time.monotonic() + 15
+    while time.monotonic() < end and any(os.path.exists(f"/proc/{p}") for p in launches):
+        time.sleep(0.2)
+    stop(launches, signal.SIGKILL)
+    time.sleep(0.2)
+    stop(alone | find()[1], signal.SIGKILL)
+    print("Another warehouse was still open, maybe in the background. It is closed now, because two at once mix up.")

@@ -1,0 +1,25 @@
+# Make your own map while you drive. Save it with:  ros2 run nav2_map_server map_saver_cli -f my_map
+slam_toolbox:
+  ros__parameters:
+    solver_plugin: solver_plugins::CeresSolver
+    odom_frame: odom
+    map_frame: map
+    base_frame: base_footprint
+    scan_topic: /scan
+    mode: mapping
+    resolution: 0.05
+    min_laser_range: 0.2
+    max_laser_range: 12.0
+    minimum_travel_distance: 0.2
+    minimum_travel_heading: 0.2
+    map_update_interval: 2.0
+    transform_publish_period: 0.02
+    transform_timeout: 0.2
+    use_scan_matching: true
+    do_loop_closing: true
+    # The aisles are 2 m apart and look the same to a lidar. So only believe that you are at an old place
+    # when it is less than 2 m away, and when it fits very well. Otherwise aisle B lands on top of aisle A.
+    loop_search_maximum_distance: 1.5
+    loop_search_space_dimension: 1.6
+    loop_match_minimum_response_coarse: 0.45
+    loop_match_minimum_response_fine: 0.55

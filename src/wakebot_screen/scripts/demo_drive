@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Drives the simulated robot around the room, so that the screen has something to show. Only for the simulation."""
+
+import rclpy
+from geometry_msgs.msg import TwistStamped
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+
+# seconds, m/s forward, m/s left, rad/s to the left
+STEPS = [
+    (9, 0, 0, 0),
+    (4, 0.25, 0, 0),
+    (5, 0, 0.3, 0),
+    (5, 0.25, 0, 0),
+    (2, 0, 0, 0),
+    (5, 0, 0, 1.2566),
+    (1, 0, 0, 0),
+    (5, 0, -0.3, 0),
+    (9, -0.25, 0, 0),
+]
+
+
+class DemoDrive(Node):
+    def __init__(self):
+        super().__init__("demo_drive")
+        self.pub = self.create_publisher(TwistStamped, "mecanum_controller/reference", 10)
+        self.start = None
+        self.create_timer(0.05, self.tick)
+
+    def tick(self):
+        now = self.get_clock().now()
+        if not self.pub.get_subscription_count() or now.nanoseconds == 0:
+            return
+        self.start = self.start or now.nanoseconds
+        t = (now.nanoseconds - self.start) / 1e9 % sum(s[0] for s in STEPS)
+        for seconds, x, y, turn in STEPS:
+            if t < seconds:
+                break
+            t -= seconds
+        m = TwistStamped()
+        m.header.stamp, m.header.frame_id = now.to_msg(), "base_footprint"
+        m.twist.linear.x, m.twist.linear.y, m.twist.angular.z = float(x), float(y), float(turn)
+        self.pub.publish(m)
+
+
+def main():
+    rclpy.init()
+    node = DemoDrive()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+
+
+if __name__ == "__main__":
+    main()

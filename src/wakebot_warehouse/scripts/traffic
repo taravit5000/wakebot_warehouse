@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Drives the carts of the medium and hard warehouse. A cart goes from end to end, and stops when something is in front of it.
+
+If the way stays blocked, the cart turns back. So a robot and a cart that meet never wait for each other forever.
+"""
+
+import math
+
+from gz.msgs10.pose_v_pb2 import Pose_V
+from gz.msgs10.twist_pb2 import Twist
+from gz.transport13 import Node as GzNode
+from rclpy.node import Node
+from wakebot_warehouse.missions import load
+from wakebot_warehouse.run import run
+
+SPEED, LOOK = 0.35, 1.25  # m/s, and how far in front a cart looks (m, from its middle)
+PATIENCE, STEP = 4.0, 0.05  # s before a blocked cart turns back, and s between two decisions
+
+
+class Traffic(Node):
+    def __init__(self):
+        super().__init__("traffic")
+        scene = load(self.declare_parameter("scene", "").value)
+        self.robot = self.declare_parameter("robot", "wakebot").value
+        self.gz, self.pose = GzNode(), {}
+        self.routes = {c["name"]: c["points"] for c in scene["carts"]}
+        self.names = set(self.routes) | {self.robot} | {m["name"] for m in scene["moving"]}
+        self.target = {n: 1 for n in self.routes}
+        self.waited = {n: 0.0 for n in self.routes}
+        self.pubs = {n: self.gz.advertise(f"/traffic/{n}", Twist) for n in self.routes}
+        self.gz.subscribe(Pose_V, "/world/warehouse/dynamic_pose/info", self.on_poses)
+        self.create_timer(STEP, self.tick)
+
+    def on_poses(self, m):
+        for p in m.pose:
+            if p.name in self.names:
+                self.pose[p.name] = (
+                    p.position.x,
+                    p.position.y,
+                    2 * math.atan2(p.orientation.z, p.orientation.w),
+                )
+
+    def tick(self):
+        for name, points in self.routes.items():
+            if name not in self.pose:
+                continue
+            x, y, yaw = self.pose[name]
+            tx, ty = points[self.target[name]]
+            if math.dist((x, y), (tx, ty)) < 0.08:
+                self.target[name] = (self.target[name] + 1) % len(points)
+                continue
+            way = math.atan2(ty - y, tx - x)
+            c, s = math.cos(way), math.sin(way)
+            blocked = False
+            for other, (ox, oy, _) in list(self.pose.items()):
+                ahead, side = (ox - x) * c + (oy - y) * s, -(ox - x) * s + (oy - y) * c
+                blocked |= other != name and 0 < ahead < LOOK and abs(side) < 0.62
+            self.waited[name] = self.waited[name] + STEP if blocked else 0.0
+            if self.waited[name] > PATIENCE:
+                self.waited[name] = 0.0
+                self.target[name] = (self.target[name] + 1) % len(points)
+            v = 0.0 if blocked else SPEED
+            m = Twist()  # in the frame of the cart. It never turns: it drives forward and back
+            m.linear.x, m.linear.y = v * math.cos(way - yaw), v * math.sin(way - yaw)
+            self.pubs[name].publish(m)
+
+
+if __name__ == "__main__":
+    run(Traffic)

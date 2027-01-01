@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Shows which graphics card Gazebo takes here: ros2 run wakebot_description graphics_card
+
+Many laptops have two: a small one in the processor and a big one from NVIDIA. Linux often gives programs the small one.
+Then gazebo.launch.py asks for the NVIDIA card. --settings prints what it needs for that, and if the card is a small one.
+"""
+
+import ctypes
+import json
+import os
+import subprocess
+import sys
+from ctypes import c_char_p, c_int, c_void_p
+
+
+def card():
+    """The maker and the name, asked in the same way as Gazebo does it. None: 3D pictures do not work here."""
+    x11, gl = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libGL.so.1")
+    for f, result, *inputs in (
+        (x11.XOpenDisplay, c_void_p, c_char_p),
+        (x11.XDefaultScreen, c_int, c_void_p),
+        (gl.glXChooseFBConfig, ctypes.POINTER(c_void_p), c_void_p, c_int, c_void_p, c_void_p),
+        (gl.glXCreateNewContext, c_void_p, c_void_p, c_void_p, c_int, c_void_p, c_int),
+        (gl.glXCreatePbuffer, ctypes.c_ulong, c_void_p, c_void_p, c_void_p),
+        (gl.glXMakeContextCurrent, c_int, c_void_p, ctypes.c_ulong, ctypes.c_ulong, c_void_p),
+        (gl.glGetString, c_char_p, ctypes.c_uint),
+    ):
+        f.restype, f.argtypes = result, inputs
+    display = x11.XOpenDisplay(None)
+    if not display:
+        return None
+    count = c_int()
+    # a hidden picture (8010: 4) with normal colours (8011: 1)
+    wish = (c_int * 5)(0x8010, 4, 0x8011, 1, 0)
+    found = gl.glXChooseFBConfig(display, x11.XDefaultScreen(display), wish, ctypes.byref(count))
+    if not count.value:
+        return None
+    context = gl.glXCreateNewContext(display, found[0], 0x8014, None, 1)
+    picture = gl.glXCreatePbuffer(display, found[0], (c_int * 5)(0x8041, 16, 0x8040, 16, 0))
+    if not context or not gl.glXMakeContextCurrent(display, picture, picture, context):
+        return None
+    return [(gl.glGetString(k) or b"?").decode(errors="replace") for k in (0x1F00, 0x1F01)]
+
+
+def choose():
+    """The name of the card, and the settings that Gazebo needs for it."""
+    try:
+        found = card()
+    except (OSError, AttributeError):  # no graphics library
+        found = None
+    name = f"{found[1]} ({found[0]})" if found else ""
+    nvidia = {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia"}
+    yours = [k for k in (*nvidia, "LIBGL_ALWAYS_SOFTWARE", "DRI_PRIME") if k in os.environ]  # you chose yourself
+    if "NVIDIA" in name or yours or not os.path.exists("/proc/driver/nvidia/version"):
+        return name, {}
+    # A program cannot change its card, so ask again in a new one
+    done = subprocess.run([sys.executable, __file__], env=os.environ | nvidia, capture_output=True, text=True)
+    return (done.stdout.strip(), nvidia) if "NVIDIA" in done.stdout else (name, {})
+
+
+def small(name):
+    """A chip inside the processor, or no graphics card at all. Then the simple pictures are the better choice."""
+    return not name or any(k in name for k in ("Intel", "Radeon Graphics", "llvmpipe", "softpipe", "SVGA3D", "virgl"))
+
+
+if __name__ == "__main__":
+    name, settings = choose()
+    print(json.dumps([name, settings, small(name)]) if "--settings" in sys.argv else name or "No 3D graphics here")

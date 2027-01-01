@@ -1,0 +1,48 @@
+# ROS 2 Jazzy and everything else this project needs, for computers without ROS 2 Jazzy. You don't have to know Pixi:
+# source setup.bash does it all, and then you use the normal commands (colcon build, ros2 launch, ros2 run).
+[workspace]
+name = "wakebot_warehouse"
+version = "0.2.0"
+description = "Learn robotics. No hardware required."
+channels = ["robostack-jazzy", "conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+ros-jazzy-ros-base = "*"
+ros-jazzy-ros-gz = "*"
+ros-jazzy-gz-ros2-control = "*"
+ros-jazzy-ros2-controllers = "*"
+# Older builds of these two need different versions of the same library and crash together
+ros2-ros-gz-bridge = { version = ">=1.0.25", build = "*_32" }
+ros2-gz-ros2-control = { version = ">=1.2.20", build = "*_33" }
+ros-jazzy-robot-state-publisher = "*"
+ros-jazzy-xacro = "*"
+ros-jazzy-joint-state-publisher-gui = "*"
+ros-jazzy-rviz2 = "*"
+ros-jazzy-vision-msgs = "*"
+ros-jazzy-depth-image-proc = "*"
+ros-jazzy-navigation2 = "*"
+ros-jazzy-nav2-bringup = "*"
+ros-jazzy-slam-toolbox = "*"
+colcon-common-extensions = "*"
+setuptools = "<80"   # newer ones cannot do colcon build --symlink-install
+ros-jazzy-teleop-twist-keyboard = "*"
+ros-jazzy-rqt-graph = "*"
+ros-jazzy-turtlesim = "*"
+ros-jazzy-demo-nodes-cpp = "*"
+ros-jazzy-demo-nodes-py = "*"
+cmake = "<3.31"       # newer ones warn about every package from ros2 pkg create
+ninja = "*"
+cxx-compiler = "*"
+py-opencv = "*"
+numpy = "*"
+pillow = "*"
+pyyaml = "*"
+pytest = "*"
+
+[activation]
+scripts = ["tools/env.sh"]
+
+[activation.env]
+CMAKE_GENERATOR = "Ninja"
+ROS_AUTOMATIC_DISCOVERY_RANGE = "LOCALHOST"   # two people in one room don't drive each other's robot

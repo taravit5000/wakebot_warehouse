@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.10)
+project(wakebot_description)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY urdf meshes launch rviz config worlds DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/drive scripts/graphics_card scripts/close_old DESTINATION lib/${PROJECT_NAME})
+ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/env-hooks/gz.dsv.in")
+ament_package()

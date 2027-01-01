@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""Checks that the simulation tells the truth: wheels, clock, bumps, labels, lidar and boxes. It takes about 3 minutes.
+
+It starts the easy warehouse without a window, does small experiments, and compares what the robot measures with the true positions
+in Gazebo. The numbers in docs/how-it-works.md come from here.
+"""
+
+import json
+import math
+import os
+import signal
+import subprocess
+import sys
+import time
+
+import numpy as np
+import rclpy
+from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import TwistStamped
+from gz.msgs10.pose_v_pb2 import Pose_V
+from gz.msgs10.world_control_pb2 import WorldControl
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from sensor_msgs.msg import JointState, LaserScan
+from std_msgs.msg import Float64MultiArray, String
+from vision_msgs.msg import Detection2DArray
+from wakebot_warehouse.gazebo import WORLD, Warehouse
+from wakebot_warehouse.missions import load
+from wakebot_warehouse.where import Plan, points_of
+from wakebot_warehouse.run import end_with_terminal
+
+RADIUS, K = 0.04, 0.23  # m: wheel radius, and half the wheel base plus half the track
+WHEELS = ("front_left", "front_right", "rear_left", "rear_right")
+FOLDER = os.path.join(get_package_share_directory("wakebot_warehouse"), "maps", "easy")
+
+
+def wrap(a):
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+def between(a, b):
+    """The movement from pose a to pose b, seen from a: forward, left, turn."""
+    c, s = math.cos(a[2]), math.sin(a[2])
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    return np.array([c * dx + s * dy, -s * dx + c * dy, wrap(b[2] - a[2])])
+
+
+class Check(Node):
+    def __init__(self):
+        super().__init__("verify")
+        self.map, self.house, self.results = load(f"{FOLDER}/scene.json"), Warehouse(FOLDER, "low"), []
+        self.true, self.t, self.odo, self.wheels, self.scan, self.game, self.tags = (
+            {},
+            0.0,
+            None,
+            None,
+            None,
+            None,
+            set(),
+        )
+        self.house.listen(Pose_V, WORLD + "/dynamic_pose/info", self.on_true)
+        keep = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(Odometry, "odom", self.on_odometry, 10)
+        self.create_subscription(JointState, "joint_states", self.on_joints, 10)
+        self.create_subscription(
+            LaserScan, "scan", lambda m: setattr(self, "scan", m), qos_profile_sensor_data
+        )
+        self.create_subscription(
+            String, "game/state", lambda m: setattr(self, "game", json.loads(m.data)), keep
+        )
+        self.create_subscription(
+            Detection2DArray, "labels", lambda m: self.tags.update(int(d.id) for d in m.detections), 10
+        )
+        self.cmd = self.create_publisher(TwistStamped, "cmd_vel", 10)
+        self.camera = self.create_publisher(Float64MultiArray, "pan_tilt_controller/commands", 10)
+        self.order = self.create_publisher(String, "game/command", 10)
+
+    def on_true(self, m):
+        self.t = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
+        for p in m.pose:
+            q = p.orientation
+            self.true[p.name] = (p.position.x, p.position.y, 2 * math.atan2(q.z, q.w))
+
+    def on_odometry(self, m):
+        p, q = m.pose.pose.position, m.pose.pose.orientation
+        self.odo = (p.x, p.y, 2 * math.atan2(q.z, q.w))
+
+    def on_joints(self, m):
+        v = dict(zip(m.name, m.velocity))
+        self.wheels = [v.get(f"wheel_{w}_joint", 0.0) for w in WHEELS]
+
+    @property
+    def robot(self):
+        return self.true["wakebot"]
+
+    def wait(self, seconds, v=(0.0, 0.0, 0.0)):
+        """Waits this long in the time of the simulation, and drives with the speed v."""
+        end, sent, wall = self.t + seconds, 0.0, time.time()
+        while self.t < end and time.time() - wall < 60 + 20 * seconds:
+            rclpy.spin_once(self, timeout_sec=0.02)
+            if self.t - sent > 0.05:
+                sent = self.t
+                m = TwistStamped()
+                m.twist.linear.x, m.twist.linear.y, m.twist.angular.z = map(float, v)
+                self.cmd.publish(m)
+
+    def put(self, x, y, yaw=0.0):
+        self.house.move("wakebot", x, y, 0.03, yaw)
+        self.wait(0.6)
+
+    def tell(self, name, ok, text):
+        self.results.append((name, ok, text))
+        print(f"  {'ok  ' if ok else 'FAIL'}  {name}: {text}", flush=True)
+
+    # ---- the checks ----
+    def check_wheels(self):
+        """The Mecanum formula, the wheel odometry and the true movement must agree."""
+        for name, v in (
+            ("forward", (0.4, 0, 0)),
+            ("sideways", (0, 0.3, 0)),
+            ("turning", (0, 0, 1.0)),
+            ("diagonal and turning", (0.25, 0.2, 0.5)),
+        ):
+            self.put(9.0, -2.6, 0.0)
+            self.wait(0.8, v)
+            speeds, a, b = [], self.robot, self.odo
+            t = self.t
+            for _ in range(20):
+                self.wait(0.1, v)
+                speeds.append(self.wheels)
+            true, odo, dt = between(a, self.robot), between(b, self.odo), self.t - t
+            self.wait(0.8)
+            want = [
+                (v[0] + d * v[1] + s * K * v[2]) / RADIUS for d, s in ((-1, -1), (1, 1), (1, -1), (-1, 1))
+            ]
+            off = np.abs(np.mean(speeds, 0) - want).max() / max(map(abs, want))
+            far = math.hypot(*true[:2]) or 1e-9
+            if v[2] and not v[0]:
+                wrong, unit = abs(odo[2] - true[2]) / abs(true[2]), f"turned {math.degrees(true[2]):.0f} deg"
+                speed = true[2] / dt / v[2]
+            else:
+                wrong, unit = math.dist(odo[:2], true[:2]) / far, f"moved {far:.2f} m"
+                speed = far / dt / math.hypot(*v[:2]) if not v[2] else abs(true[2]) / dt / v[2]
+            self.tell(
+                f"wheels, {name}",
+                off < 0.03 and wrong < 0.05 and abs(speed - 1) < 0.06,
+                f"{unit}, wheel odometry wrong by {100 * wrong:.1f} %, speed {100 * speed:.0f} % of the command, "
+                f"wheel speeds fit the formula within {100 * off:.1f} %",
+            )
+
+    def check_bumps(self):
+        """Only a real contact counts, once for each crash, also at low speed. Close is not a bump."""
+        rail = next(f for f in self.map["fixed"] if f["name"] == "guard_00a")  # in front of the first shelf
+        x, y = rail["x"], rail["y"] - 0.03
+        self.order.publish(String(data="6"))
+        self.wait(1.5)
+        start = self.game["bumps"]
+        self.put(x - 1.2, y - 0.188 - 0.03, 0.0)  # the wheels pass 3 cm in front of it
+        self.wait(5.0, (0.45, 0, 0))
+        near = self.game["bumps"] - start
+        counts = []
+        for v in (0.08, 0.5):
+            self.put(x, y - 0.188 - 0.25, math.pi / 2)
+            self.wait(0.25 / v + 1.5, (v, 0, 0))  # crash, and keep pushing
+            self.wait(1.2, (-0.3, 0, 0))
+            self.wait(0.8)
+            counts.append(self.game["bumps"] - start - near)
+        ok = near == 0 and counts == [1, 2]
+        self.tell(
+            "bumps",
+            ok,
+            f"passing at 3 cm: {near} bumps, slow crash: {counts[0]}, fast crash: {counts[1] - counts[0]}",
+        )
+
+    def check_clock(self):
+        """The mission clock follows the time in the warehouse, also when the simulation is slow or paused."""
+        self.order.publish(String(data="6"))
+        self.wait(1.5)
+        self.wait(1.0, (0.3, 0, 0))
+        a, t = self.game["time"], self.t
+        self.wait(4.0)
+        run = self.game["time"] - a - (self.t - t)
+        self.house.ask("control", WorldControl(pause=True), WorldControl)
+        end, before = time.time() + 3, self.game["time"]
+        while time.time() < end:
+            rclpy.spin_once(self, timeout_sec=0.05)
+        still = self.game["time"] - before
+        self.house.ask("control", WorldControl(pause=False), WorldControl)
+        self.wait(0.5)
+        self.tell(
+            "clock",
+            abs(run) < 0.35 and still < 0.25,
+            f"{abs(run):.2f} s wrong after 4 s, {still:.2f} s more during 3 s of pause",
+        )
+
+    def check_labels(self):
+        """At every stop: does the camera read real labels, and only labels that hang there?"""
+        read, wrong, stops, boxes = 0, 0, 0, {b["tag"]: b for b in self.map["boxes"] if b["tag"]}
+        for stop, (x, y, yaw) in self.map["stops"].items():
+            self.put(x, y, yaw)
+            got = set()
+            for pan, tilt in (
+                (math.pi / 2, 0.15),
+                (math.pi / 2, 0.62),
+                (-math.pi / 2, 0.15),
+                (-math.pi / 2, 0.62),
+            ):
+                self.camera.publish(Float64MultiArray(data=[pan, tilt]))
+                self.wait(0.9)
+                self.tags.clear()
+                self.wait(0.5)
+                got |= self.tags
+            here = [
+                t
+                for t in got
+                if t in boxes and any(math.dist((x, y), (f["x"], f["y"])) < 1.8 for f in boxes[t]["faces"])
+            ]
+            read, wrong, stops = read + len(here), wrong + len(got) - len(here), stops + bool(here)
+        self.camera.publish(Float64MultiArray(data=[0.0, 0.0]))
+        n = len(self.map["stops"])
+        self.tell(
+            "labels",
+            wrong == 0 and stops == n,
+            f"{read} labels read, {wrong} wrong, at {stops} of {n} stops at least one",
+        )
+
+    def check_lidar(self):
+        """The robot finds its place in the hall with the lidar alone."""
+        plan, errors, turns = Plan(self.map), [], []
+        for x, y, yaw in (
+            (0, 0, 0.4),
+            (3, 0.1, 2.0),
+            (5.95, 3.7, 1.4),
+            (7.9, 2.4, -1.7),
+            (10, 0, 3.0),
+            (12, -1.5, 0.8),
+            (1.2, -3.5, -2.4),
+        ):
+            self.put(x, y, yaw)
+            self.scan = None
+            while self.scan is None:
+                self.wait(0.1)
+            m, true = self.scan, self.robot
+            pose, _, _ = plan.find(points_of(m.ranges, m.angle_min, m.angle_increment))
+            errors.append(math.dist(pose[:2], true[:2]))
+            turns.append(abs(math.degrees(wrap(pose[2] - true[2]))))
+        ok = max(errors) < 0.08 and max(turns) < 2
+        self.tell(
+            "lidar",
+            ok,
+            f"position found at {len(errors)} places, wrong by {100 * np.mean(errors):.1f} cm (worst {100 * max(errors):.1f} cm), {np.mean(turns):.1f} deg",
+        )
+
+    def check_boxes(self):
+        """A box moves only when it is pushed, and friction stops it."""
+        box = next(b for b in self.map["boxes"] if b["place"] == "sort" and b["size"] == "M")
+        name = box["id"].lower().replace("-", "_")
+        x, y = self.true[name][:2]
+        still = self.true[name]
+        self.put(x, y + 0.55, -math.pi / 2)
+        rest = math.dist(still[:2], self.true[name][:2])
+        self.wait(3.5, (0.25, 0, 0))
+        self.wait(1.0)
+        a = self.true[name]
+        self.wait(1.0)
+        moved, after = math.dist(a[:2], still[:2]), math.dist(self.true[name][:2], a[:2])
+        self.tell(
+            "boxes",
+            rest < 0.002 and 0.2 < moved < 1.0 and after < 0.002,
+            f"a 2 kg box was pushed {moved:.2f} m, and moved {1000 * after:.1f} mm after the robot stopped",
+        )
+
+
+def main():
+    log = open(
+        (
+            os.path.expanduser("~/.wakebot/verify.log")
+            if os.path.isdir(os.path.expanduser("~/.wakebot"))
+            else "/tmp/verify.log"
+        ),
+        "w",
+    )
+    cmd = [
+        "ros2",
+        "launch",
+        "wakebot_warehouse",
+        "warehouse.launch.py",
+        "map:=easy",
+        "graphics:=low",
+        "gui:=false",
+        "sound:=false",
+        "game:=true",
+    ]
+    run = subprocess.Popen(cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    rclpy.init()
+    end_with_terminal()
+    n, ok = Check(), False
+    try:
+        print("Opening the easy warehouse ...", flush=True)
+        end = time.time() + 180
+        while not (n.odo and n.wheels and n.game and n.scan and "wakebot" in n.true):
+            rclpy.spin_once(n, timeout_sec=0.1)
+            if time.time() > end or run.poll() is not None:
+                sys.exit(f"The warehouse did not open. See {log.name}")
+        end = time.time() + 4  # all programs have to find each other first
+        while time.time() < end:
+            n.wait(0.2)
+        for check in (
+            n.check_wheels,
+            n.check_bumps,
+            n.check_clock,
+            n.check_labels,
+            n.check_lidar,
+            n.check_boxes,
+        ):
+            check()
+        ok = all(r[1] for r in n.results)
+        print(f"\n{sum(r[1] for r in n.results)} of {len(n.results)} checks passed.", flush=True)
+    finally:
+        os.killpg(run.pid, signal.SIGINT)
+        try:
+            run.wait(12)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(run.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    sys.stdout.flush()
+    os._exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

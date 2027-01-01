@@ -1,0 +1,11 @@
+# The boxes of Wakebot Warehouse. Change a number, and everything follows: shelves, labels, the info board, the product list, the physics.
+#
+# Length and width follow the 600 x 400 mm grid of real transport boxes (ISO 3394):
+#   2 S cover 1 M,   2 M cover 1 L,   4 L cover one Euro pallet (1200 x 800 mm)
+#
+#        millimetres                               kilograms
+S: {length: 300, width: 200, height: 150,   mass: 1}
+M: {length: 400, width: 300, height: 200,   mass: 2}
+L: {length: 600, width: 400, height: 300,   mass: 5}
+
+friction: 0.5      # cardboard on the floor, and between the fingers of a gripper

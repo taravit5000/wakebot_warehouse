@@ -1,0 +1,20 @@
+# MEDIUM: choose the route.
+name: medium
+title: Choose the route
+seed: 7
+aisles: 4
+bays: 3
+light: day
+line: full
+closed_aisles: [B]           # these aisles have a barrier
+carts: 2                     # other traffic
+deck: true                   # a raised floor with a ramp
+arrangement: organized
+movable_boxes: 4
+
+missions:
+  - {name: Around the block,  text: "Visit C1, then D3",                         goals: [C1, D3]}
+  - {name: Closed aisle,      text: "Aisle B is closed. Reach B3 from the back", goals: [B3]}
+  - {name: Up the ramp,       text: "Drive up to the inspection deck",           goals: [Z09], stand: true}
+  - {name: Three boxes,       text: "Read a box label at 3 stops. Mind the carts", goals: [box, box, box]}
+  - {name: Full shift,        text: "Read a box label at 5 stops, then go to the charger", goals: [box, box, box, box, box, Z06], stand: true}

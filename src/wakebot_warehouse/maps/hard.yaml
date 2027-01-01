@@ -1,0 +1,19 @@
+# HARD: night shift.
+name: hard
+title: Night shift
+seed: 11
+aisles: 6
+bays: 3
+blocks: 2                    # two rows of racks with a road between them
+light: night
+line: worn
+closed_aisles: [B, E]
+carts: 4
+arrangement: randomized
+movable_boxes: 4
+
+missions:
+  - {name: In the dark,       text: "Visit A2, C5 and F1",                    goals: [A2, C5, F1]}
+  - {name: Long way round,    text: "Aisles B and E are closed. Reach E2",    goals: [E2]}
+  - {name: Night orders,      text: "Read a box label at 4 stops",              goals: [box, box, box, box]}
+  - {name: Full shift,        text: "Read a box label at 8 stops, then go to the charger", goals: [box, box, box, box, box, box, box, box, Z06], stand: true}

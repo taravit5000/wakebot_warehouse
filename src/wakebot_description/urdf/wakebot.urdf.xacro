@@ -1,0 +1,246 @@
+<?xml version="1.0"?>
+<!-- Mecanum competition robot. Lengths in metres, x forward, y left, z up.
+     sim:=true adds the Gazebo and ros2_control parts. Without it, this is the plain robot. -->
+<robot name="wakebot" xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema">
+  <xacro:arg name="sim" default="false"/>
+  <xacro:arg name="camera_width" default="640"/>
+  <xacro:arg name="camera_rate" default="15"/>
+  <xacro:arg name="camera_smooth" default="4"/>
+  <xacro:arg name="lidar_points" default="720"/>
+  <xacro:arg name="screen" default="false"/>
+  <xacro:arg name="reflections" default="true"/>
+  <xacro:arg name="controllers" default="$(find wakebot_description)/config/controllers.yaml"/>
+
+  <link name="base_footprint"/>
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+  </joint>
+
+  <!-- Body: frame, deck, electronics, battery, screen. Its origin is on the floor, midway between the wheels. -->
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.01706 0.0014 0.06567" rpy="0 0 0"/>
+      <mass value="5.2809"/>
+      <inertia ixx="0.04462" ixy="-0.0004733" ixz="-0.000849" iyy="0.05655" iyz="-7.215e-05" izz="0.09137"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/base.obj"/></geometry>
+    </visual>
+    <!-- Simple shapes for collisions: frame, tub, electronics, lidar -->
+    <collision>
+      <origin xyz="0 0 0.0565" rpy="0 0 0"/>
+      <geometry><box size="0.388 0.376 0.029"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 0 0.03" rpy="0 0 0"/>
+      <geometry><box size="0.24 0.15 0.028"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.01 0 0.095" rpy="0 0 0"/>
+      <geometry><box size="0.33 0.2 0.05"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.002 0 0.1565" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.038" length="0.041"/></geometry>
+    </collision>
+  </link>
+
+  <!-- The front axle tips a little, so that all four wheels stay on the floor. It has no motor. -->
+  <link name="rocker_link">
+    <inertial>
+      <origin xyz="-1e-05 0 0.00827" rpy="0 0 0"/>
+      <mass value="0.6727"/>
+      <inertia ixx="0.003125" ixy="9.787e-11" ixz="-6.133e-09" iyy="0.0003345" iyz="-1.163e-08" izz="0.003302"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/rocker.obj"/></geometry>
+    </visual>
+  </link>
+  <joint name="rocker_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="rocker_link"/>
+    <origin xyz="0.1 0 0.034" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.06632" upper="0.06632" effort="20" velocity="5"/>
+    <dynamics damping="0.05" friction="0.02"/>
+  </joint>
+
+  <link name="wheel_front_left_link">
+    <inertial>
+      <origin xyz="0 -0.0022 -1e-05" rpy="0 0 0"/>
+      <mass value="0.1995"/>
+      <inertia ixx="0.0001149" ixy="2.679e-08" ixz="1.797e-11" iyy="0.0001145" iyz="-6.147e-08" izz="0.0001149"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/wheel_front_left.obj"/></geometry>
+    </visual>
+    <collision>
+      <geometry><sphere radius="0.04"/></geometry>
+    </collision>
+  </link>
+  <joint name="wheel_front_left_joint" type="continuous">
+    <parent link="rocker_link"/>
+    <child link="wheel_front_left_link"/>
+    <origin xyz="0 0.13 0.006" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.25" velocity="52.5"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+
+  <link name="wheel_front_right_link">
+    <inertial>
+      <origin xyz="0 0.0022 -1e-05" rpy="0 0 0"/>
+      <mass value="0.1995"/>
+      <inertia ixx="0.0001149" ixy="2.661e-08" ixz="-3.293e-10" iyy="0.0001145" iyz="6.13e-08" izz="0.0001149"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/wheel_front_right.obj"/></geometry>
+    </visual>
+    <collision>
+      <geometry><sphere radius="0.04"/></geometry>
+    </collision>
+  </link>
+  <joint name="wheel_front_right_joint" type="continuous">
+    <parent link="rocker_link"/>
+    <child link="wheel_front_right_link"/>
+    <origin xyz="0 -0.13 0.006" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.25" velocity="52.5"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+
+  <link name="wheel_rear_left_link">
+    <inertial>
+      <origin xyz="0 -0.0022 -1e-05" rpy="0 0 0"/>
+      <mass value="0.1995"/>
+      <inertia ixx="0.0001149" ixy="2.661e-08" ixz="3.293e-10" iyy="0.0001145" iyz="-6.13e-08" izz="0.0001149"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/wheel_rear_left.obj"/></geometry>
+    </visual>
+    <collision>
+      <geometry><sphere radius="0.04"/></geometry>
+    </collision>
+  </link>
+  <joint name="wheel_rear_left_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="wheel_rear_left_link"/>
+    <origin xyz="-0.1 0.13 0.04" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.25" velocity="52.5"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+
+  <link name="wheel_rear_right_link">
+    <inertial>
+      <origin xyz="0 0.0022 -1e-05" rpy="0 0 0"/>
+      <mass value="0.1995"/>
+      <inertia ixx="0.0001149" ixy="2.679e-08" ixz="-1.797e-11" iyy="0.0001145" iyz="6.147e-08" izz="0.0001149"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/wheel_rear_right.obj"/></geometry>
+    </visual>
+    <collision>
+      <geometry><sphere radius="0.04"/></geometry>
+    </collision>
+  </link>
+  <joint name="wheel_rear_right_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="wheel_rear_right_link"/>
+    <origin xyz="-0.1 -0.13 0.04" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.25" velocity="52.5"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+
+  <!-- Pan-tilt camera. Its servo stands on two 20 mm spacers, so that the depth camera in front of it is not in the picture -->
+  <link name="pan_link">
+    <inertial>
+      <origin xyz="0 0.01643 0.02166" rpy="0 0 0"/>
+      <mass value="0.0344"/>
+      <inertia ixx="2.933e-05" ixy="-4.173e-09" ixz="-2.137e-09" iyy="9.726e-06" iyz="-6.56e-06" izz="2.221e-05"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/pan.obj"/></geometry>
+    </visual>
+  </link>
+  <joint name="pan_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="pan_link"/>
+    <origin xyz="0.104 0 0.1045" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.5708" upper="1.5708" effort="0.2" velocity="5"/>
+    <dynamics damping="0.005" friction="0.002"/>
+  </joint>
+  <link name="tilt_link">
+    <inertial>
+      <origin xyz="0.00049 0.00118 0" rpy="0 0 0"/>
+      <mass value="0.0559"/>
+      <inertia ixx="1.485e-05" ixy="3.248e-08" ixz="6.504e-15" iyy="7.722e-06" iyz="-1.161e-14" izz="1.12e-05"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/tilt.obj"/></geometry>
+    </visual>
+  </link>
+  <joint name="tilt_joint" type="revolute">
+    <parent link="pan_link"/>
+    <child link="tilt_link"/>
+    <origin xyz="0 0 0.0285" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.5236" upper="1.0472" effort="0.2" velocity="5"/>
+    <dynamics damping="0.005" friction="0.002"/>
+  </joint>
+
+  <!-- Emergency stop button: 0 is released, 0.004 is pressed -->
+  <link name="stop_button_link">
+    <inertial>
+      <origin xyz="0 0 0.00191" rpy="0 0 0"/>
+      <mass value="0.004"/>
+      <inertia ixx="2.88e-07" ixy="2.853e-12" ixz="2.741e-14" iyy="2.88e-07" iyz="-6.883e-13" izz="3.314e-07"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/stop_button.obj"/></geometry>
+    </visual>
+  </link>
+  <joint name="stop_button_joint" type="prismatic">
+    <parent link="base_link"/>
+    <child link="stop_button_link"/>
+    <origin xyz="-0.158 0.099 0.084" rpy="0 0 0"/>
+    <axis xyz="0 0 -1"/>
+    <limit lower="0" upper="0.004" effort="50" velocity="0.2"/>
+    <dynamics damping="1.0" friction="1.0"/>
+  </joint>
+
+  <!-- Sensor frames. Measure the lidar height and the camera positions on the real robot. -->
+  <xacro:macro name="frame" params="name parent xyz rpy:='0 0 0'">
+    <link name="${name}"/>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:frame name="lidar_link" parent="base_link" xyz="0.002 0 0.166"/>
+  <xacro:frame name="imu_link" parent="base_link" xyz="0.084 -0.056 0.081"/>
+  <xacro:frame name="camera_link" parent="base_link" xyz="0.178 0 0.091"/>
+  <xacro:frame name="camera_optical_frame" parent="camera_link" xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+  <xacro:frame name="ptz_camera_link" parent="tilt_link" xyz="0.015 0 0"/>
+  <xacro:frame name="ptz_camera_optical_frame" parent="ptz_camera_link" xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+
+  <!-- The lit area of the 7 inch screen: x to the right, y up and z out of the glass, for someone who reads it. -->
+  <link name="screen_link">
+    <visual>
+      <geometry><mesh filename="package://wakebot_description/meshes/screen.obj"/></geometry>
+    </visual>
+  </link>
+  <joint name="screen_link_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="screen_link"/>
+    <origin xyz="-0.09353 0.00000 0.11500" rpy="0.698132 0.000000 -1.570796"/>
+  </joint>
+
+  <xacro:if value="$(arg sim)">
+    <xacro:include filename="$(find wakebot_description)/urdf/sim.xacro"/>
+  </xacro:if>
+</robot>

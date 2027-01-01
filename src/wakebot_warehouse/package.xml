@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>wakebot_warehouse</name>
+  <version>0.2.0</version>
+  <description>Wakebot Warehouse: learn robotics in a realistic warehouse, without hardware. Three warehouses, missions, Nav2 and a map builder for Gazebo and ROS 2.</description>
+  <maintainer email="taravit5000@users.noreply.github.com">Taravit</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <exec_depend>wakebot_description</exec_depend>
+  <exec_depend>wakebot_screen</exec_depend>
+  <exec_depend>wakebot_sound</exec_depend>
+  <exec_depend>wakebot_window</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
+  <exec_depend>gz_msgs_vendor</exec_depend>
+  <exec_depend>gz_transport_vendor</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>vision_msgs</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <depend>python3-numpy</depend>
+  <depend>python3-opencv</depend>
+  <depend>python3-pil</depend>
+  <depend>python3-yaml</depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

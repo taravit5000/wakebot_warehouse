@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Between your commands and the wheels of the robot.
+
+Everything that speaks normal ROS 2 can drive the robot with /cmd_vel: Nav2, your code, a joystick, teleop_twist_keyboard.
+Both usual message types work: TwistStamped (new) and Twist (older programs and most lessons).
+The keys of the Gazebo window use /cmd_vel_key and always win. The speed changes gently, and the robot stops when the
+commands stop.
+"""
+
+import time
+from threading import Thread
+
+import rclpy
+from geometry_msgs.msg import Twist, TwistStamped
+from rclpy.context import Context
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
+from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
+
+# seconds without a command before the robot stops. When you hold a key down, the keyboard sends it once, waits half a second,
+# and then sends it again and again: so the first command counts longer. Slow programs also get more time.
+SILENCE, FIRST, LONGEST = 0.4, 0.7, 1.2
+RADIUS, ARM = 0.04, 0.23  # m: of a wheel, and from the middle of the robot to a wheel (ahead + to the side)
+FASTEST = 52.5  # rad/s, what the motors can do (the same as in wakebot.urdf.xacro)
+
+
+class Plain:
+    """Listens to Twist on /cmd_vel. One ROS 2 program cannot use two types on one topic, so this acts as a second program."""
+
+    def __init__(self, heard):
+        self.context = Context()
+        rclpy.init(context=self.context, signal_handler_options=SignalHandlerOptions.NO)
+        self.node = Node("drive_twist", context=self.context, start_parameter_services=False)
+        self.node.create_subscription(Twist, "cmd_vel", heard, 10)
+        self.executor = SingleThreadedExecutor(context=self.context)
+        self.executor.add_node(self.node)
+        Thread(target=self.executor.spin, daemon=True).start()
+
+    def close(self):
+        self.executor.shutdown()
+        self.node.destroy_node()
+        self.context.shutdown()
+
+
+class Drive(Node):
+    def __init__(self):
+        super().__init__("drive")
+        self.limit = [
+            self.declare_parameter(n, v).value
+            for n, v in (("max_forward", 2.1), ("max_sideways", 1.8), ("max_turn", 3.0))
+        ]
+        self.change = [
+            self.declare_parameter(n, v).value
+            for n, v in (("acceleration", 2.5), ("acceleration_sideways", 2.5), ("acceleration_turn", 8.0))
+        ]
+        self.now, self.want, self.when = (
+            [0.0] * 3,
+            {"key": [0.0] * 3, "code": [0.0] * 3},
+            {"key": -9.0, "code": -9.0},
+        )
+        self.wait = {"key": SILENCE, "code": FIRST}
+        self.create_subscription(TwistStamped, "cmd_vel", lambda m: self.command("code", m), 10)
+        self.create_subscription(TwistStamped, "cmd_vel_key", lambda m: self.command("key", m), 10)
+        self.wheels = self.create_publisher(TwistStamped, "mecanum_controller/reference", 10)
+        self.last = self.plain = None
+        self.heard = 0.0  # when did somebody send Twist
+        self.create_timer(0.02, self.tick)
+        self.create_timer(0.2, self.look_for_plain)
+
+    def seconds(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def look_for_plain(self):
+        """Only when somebody sends Twist, we listen to it. So normally /cmd_vel has one type, and ros2 topic echo works."""
+        if any(
+            p.topic_type == "geometry_msgs/msg/Twist" for p in self.get_publishers_info_by_topic("cmd_vel")
+        ):
+            self.heard = time.monotonic()
+            self.plain = self.plain or Plain(lambda m: self.command("code", m))
+        elif self.plain and time.monotonic() > self.heard + 30:
+            self.plain.close()
+            self.plain = None
+
+    def command(self, who, m):
+        t = getattr(m, "twist", m)
+        v = [max(-a, min(a, x)) for x, a in zip((t.linear.x, t.linear.y, t.angular.z), self.limit)]
+        # forward, sideways and turning add up in the wheels. Too much together: slower, but in the same direction
+        wheel = (abs(v[0]) + abs(v[1]) + ARM * abs(v[2])) / RADIUS
+        self.want[who] = [x / max(1.0, wheel / FASTEST) for x in v]
+        t = self.seconds()
+        if who == "code":
+            gap = t - self.when[who]
+            self.wait[who] = FIRST if gap > self.wait[who] or gap < 0 else min(LONGEST, max(SILENCE, 2.5 * gap))
+        self.when[who] = t
+
+    def tick(self):
+        t = self.seconds()
+        dt, self.last = (min(0.1, t - self.last) if self.last else 0.02), t
+        if dt <= 0:
+            return
+        who = next((w for w in ("key", "code") if 0 <= t - self.when[w] < self.wait[w]), None)
+        want = self.want[who] if who else [0.0] * 3
+        moving = any(abs(v) > 1e-4 for v in self.now)
+        self.now = [v + max(-a * dt, min(a * dt, w - v)) for v, w, a in zip(self.now, want, self.change)]
+        if who or moving:
+            m = TwistStamped()
+            m.header.stamp, m.header.frame_id = self.get_clock().now().to_msg(), "base_footprint"
+            m.twist.linear.x, m.twist.linear.y, m.twist.angular.z = self.now
+            self.wheels.publish(m)
+
+
+if __name__ == "__main__":
+    rclpy.init()
+    try:
+        rclpy.spin(Drive())
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass

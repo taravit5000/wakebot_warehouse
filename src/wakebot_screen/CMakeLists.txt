@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.10)
+project(wakebot_screen)
+set(CMAKE_CXX_STANDARD 17)
+find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+find_package(gz_sim_vendor REQUIRED)
+find_package(gz_rendering_vendor REQUIRED)
+find_package(gz_plugin_vendor REQUIRED)
+find_package(gz_transport_vendor REQUIRED)
+find_package(gz-sim8 REQUIRED)
+find_package(gz-rendering8 REQUIRED)
+find_package(gz-plugin2 REQUIRED COMPONENTS register)
+find_package(gz-transport13 REQUIRED)
+
+add_library(DotScreen SHARED src/DotScreen.cc)
+target_link_libraries(DotScreen
+  gz-sim8::gz-sim8 gz-rendering8::gz-rendering8 gz-plugin2::register gz-transport13::gz-transport13)
+# Link only what the add-on really uses
+target_link_options(DotScreen PRIVATE "LINKER:--as-needed")
+install(TARGETS DotScreen LIBRARY DESTINATION lib)
+
+ament_python_install_package(wakebot_screen)
+install(PROGRAMS scripts/robot_screen scripts/demo_drive DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY launch shaders worlds DESTINATION share/${PROJECT_NAME})
+ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/env-hooks/gz.dsv.in")
+ament_package()

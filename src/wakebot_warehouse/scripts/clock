@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Brings the time of the simulation to ROS on /clock, up to 100 times per second.
+
+Gazebo sends its time 500 times per second, and every Python program has to look at every message. With fewer messages the whole
+warehouse runs faster, and 0.01 s is still exact enough.
+"""
+
+from gz.msgs10.clock_pb2 import Clock as GzClock
+from gz.transport13 import Node as GzNode
+from gz.transport13 import SubscribeOptions
+from rclpy.node import Node
+from rosgraph_msgs.msg import Clock
+from wakebot_warehouse.run import run
+
+
+class ClockRelay(Node):
+    def __init__(self):
+        super().__init__("clock")
+        self.pub, self.gz, often = self.create_publisher(Clock, "/clock", 1), GzNode(), SubscribeOptions()
+        often.msgs_per_sec = self.declare_parameter("rate", 100).value
+        self.declare_parameter("scene", "")  # which warehouse is open: add_box asks for it
+        self.gz.subscribe(GzClock, "/clock", self.on_clock, often)
+
+    def on_clock(self, m):
+        out = Clock()
+        out.clock.sec, out.clock.nanosec = m.sim.sec, m.sim.nsec
+        self.pub.publish(out)
+
+
+if __name__ == "__main__":
+    run(ClockRelay)

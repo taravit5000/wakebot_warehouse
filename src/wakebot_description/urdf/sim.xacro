@@ -1,0 +1,163 @@
+<?xml version="1.0"?>
+<!-- Only for Gazebo: wheel grip, sensors and ros2_control -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema">
+  <!-- Mecanum wheels in Gazebo: full grip along the roller that touches the floor, none across it.
+       Keep the long <collision><surface> form: the short <fdir1> form loses expressed_in, and then the robot can't move sideways properly.
+       The frame is base_footprint, because Gazebo merges base_link into it. -->
+  <xacro:macro name="grip" params="wheel dir">
+    <gazebo reference="${wheel}">
+      <collision>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.0</mu>
+              <mu2>0.0</mu2>
+              <fdir1 gz:expressed_in="base_footprint">${dir}</fdir1>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+    </gazebo>
+  </xacro:macro>
+  <xacro:grip wheel="wheel_front_left_link" dir="1 -1 0"/>
+  <xacro:grip wheel="wheel_front_right_link" dir="1 1 0"/>
+  <xacro:grip wheel="wheel_rear_left_link" dir="1 1 0"/>
+  <xacro:grip wheel="wheel_rear_right_link" dir="1 -1 0"/>
+
+  <!-- Real sensors are never exact. These numbers are typical for small, cheap parts, not measured on one real part. -->
+  <xacro:macro name="noise" params="size"><noise><type>gaussian</type><mean>0</mean><stddev>${size}</stddev></noise></xacro:macro>
+  <xacro:macro name="three" params="size">
+    <x><noise type="gaussian"><mean>0</mean><stddev>${size}</stddev></noise></x>
+    <y><noise type="gaussian"><mean>0</mean><stddev>${size}</stddev></noise></y>
+    <z><noise type="gaussian"><mean>0</mean><stddev>${size}</stddev></noise></z>
+  </xacro:macro>
+
+  <gazebo reference="lidar_link">
+    <sensor name="lidar" type="gpu_lidar">
+      <topic>scan</topic>
+      <gz_frame_id>lidar_link</gz_frame_id>
+      <update_rate>10</update_rate>
+      <lidar>
+        <scan><horizontal><samples>$(arg lidar_points)</samples><min_angle>${-pi}</min_angle><max_angle>${pi}</max_angle></horizontal></scan>
+        <range><min>0.2</min><max>12.0</max></range>
+        <xacro:noise size="0.010"/>  <!-- m -->
+      </lidar>
+    </sensor>
+  </gazebo>
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <topic>imu</topic>
+      <gz_frame_id>imu_link</gz_frame_id>
+      <update_rate>100</update_rate>
+      <always_on>1</always_on>
+      <imu>
+        <angular_velocity><xacro:three size="0.003"/></angular_velocity>  <!-- rad/s -->
+        <linear_acceleration><xacro:three size="0.03"/></linear_acceleration>  <!-- m/s2 -->
+      </imu>
+    </sensor>
+  </gazebo>
+  <gazebo reference="camera_link">
+    <sensor name="camera" type="rgbd_camera">
+      <topic>camera</topic>
+      <gz_frame_id>camera_link</gz_frame_id>
+      <update_rate>$(arg camera_rate)</update_rate>
+      <camera>
+        <optical_frame_id>camera_optical_frame</optical_frame_id>
+        <horizontal_fov>1.21</horizontal_fov>
+        <image><width>$(arg camera_width)</width><height>${int($(arg camera_width) * 3 / 4)}</height><anti_aliasing>$(arg camera_smooth)</anti_aliasing></image>
+        <clip><near>0.1</near><far>10</far></clip>
+        <xacro:noise size="0.008"/>  <!-- 1 is white -->
+      </camera>
+    </sensor>
+  </gazebo>
+  <gazebo reference="ptz_camera_link">
+    <sensor name="ptz_camera" type="camera">
+      <topic>ptz_camera/image</topic>
+      <gz_frame_id>ptz_camera_link</gz_frame_id>
+      <update_rate>$(arg camera_rate)</update_rate>
+      <camera>
+        <optical_frame_id>ptz_camera_optical_frame</optical_frame_id>
+        <horizontal_fov>1.05</horizontal_fov>
+        <image><width>$(arg camera_width)</width><height>${int($(arg camera_width) * 3 / 4)}</height><anti_aliasing>$(arg camera_smooth)</anti_aliasing></image>
+        <clip><near>0.01</near><far>20</far></clip>
+        <xacro:noise size="0.008"/>
+      </camera>
+    </sensor>
+  </gazebo>
+
+  <!-- One material for the whole robot: a colour, a metal and a roughness picture. One material is much faster to draw than 73. -->
+  <xacro:macro name="look" params="link">
+    <gazebo reference="${link}">
+      <visual>
+        <material>
+          <ambient>1 1 1 1</ambient>
+          <diffuse>1 1 1 1</diffuse>
+          <specular>0.3 0.3 0.3 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>file://$(find wakebot_description)/meshes/robot.png</albedo_map>
+              <metalness_map>file://$(find wakebot_description)/meshes/robot_metal.png</metalness_map>
+              <roughness_map>file://$(find wakebot_description)/meshes/robot_rough.png</roughness_map>
+              <!-- what shiny metal reflects: a picture of a hall with lamps -->
+              <xacro:if value="$(arg reflections)">
+                <environment_map>file://$(find wakebot_description)/meshes/room.dds</environment_map>
+              </xacro:if>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </gazebo>
+  </xacro:macro>
+  <xacro:look link="base_link"/>
+  <xacro:look link="rocker_link"/>
+  <xacro:look link="wheel_front_left_link"/>
+  <xacro:look link="wheel_front_right_link"/>
+  <xacro:look link="wheel_rear_left_link"/>
+  <xacro:look link="wheel_rear_right_link"/>
+  <xacro:look link="pan_link"/>
+  <xacro:look link="tilt_link"/>
+  <xacro:look link="stop_button_link"/>
+
+  <!-- Live screen: needs the wakebot_screen package. Without screen:=true, the screen shows a still picture. -->
+  <xacro:if value="$(arg screen)">
+    <gazebo reference="screen_link">
+      <visual>
+        <plugin filename="DotScreen" name="wakebot_screen::DotScreen">
+          <topic>/screen/dots</topic>
+          <shaders>$(find wakebot_screen)/shaders</shaders>
+        </plugin>
+      </visual>
+    </gazebo>
+  </xacro:if>
+
+  <ros2_control name="gazebo" type="system">
+    <hardware><plugin>gz_ros2_control/GazeboSimSystem</plugin></hardware>
+    <xacro:macro name="wheel" params="name">
+      <joint name="${name}">
+        <command_interface name="velocity"/>
+        <state_interface name="position"/>
+        <state_interface name="velocity"/>
+      </joint>
+    </xacro:macro>
+    <xacro:wheel name="wheel_front_left_joint"/>
+    <xacro:wheel name="wheel_front_right_joint"/>
+    <xacro:wheel name="wheel_rear_left_joint"/>
+    <xacro:wheel name="wheel_rear_right_joint"/>
+    <xacro:macro name="turn" params="name">
+      <joint name="${name}">
+        <command_interface name="position"/>
+        <state_interface name="position"/>
+        <state_interface name="velocity"/>
+      </joint>
+    </xacro:macro>
+    <xacro:turn name="pan_joint"/>
+    <xacro:turn name="tilt_joint"/>
+    <joint name="rocker_joint"><state_interface name="position"/><state_interface name="velocity"/></joint>
+    <joint name="stop_button_joint"><state_interface name="position"/><state_interface name="velocity"/></joint>
+  </ros2_control>
+  <gazebo>
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(arg controllers)</parameters>
+    </plugin>
+  </gazebo>
+</robot>

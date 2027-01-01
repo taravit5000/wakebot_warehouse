@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Draws the robot's dot screen and publishes it.
+
+The face shows the status of the robot: idle, ready, navigating, searching, detected, waiting, charging, done or blocked.
+Your program can say it on /robot/status (std_msgs/String), at least every two seconds. After a colon you can add a box
+number: "detected:BOX-014". When nobody says it, the screen finds out by itself from the wheels, the labels and the battery.
+
+Reads:     /robot/status, /odom, /labels, /scan, /battery_state, /stop_pressed, /pan_tilt_controller/commands (all optional)
+Listens:   /screen/show (std_msgs/String): "auto", "demo" or the name of one screen
+Publishes: /screen/dots (sensor_msgs/Image, 64 x 37, one pixel a dot) and /screen/marker (for RViz)
+"""
+
+import math
+
+import rclpy
+from geometry_msgs.msg import Point
+from nav_msgs.msg import Odometry
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import BatteryState, Image, LaserScan
+from std_msgs.msg import Bool, ColorRGBA, Float64MultiArray, String
+from visualization_msgs.msg import Marker
+
+from wakebot_screen.dots import H, SCREENS, STATUS, W, State, picture
+
+try:
+    from vision_msgs.msg import Detection2DArray
+except ImportError:  # the screen also works without labels
+    Detection2DArray = None
+
+SCREEN_W, SCREEN_H = 0.1542, 0.0859  # m, the lit area of the 7 inch screen
+
+
+class RobotScreen(Node):
+    def __init__(self):
+        super().__init__("robot_screen")
+        p = self.declare_parameter
+        self.state = State(
+            p("name", "WAKEBOT").value, p("battery_percent", 87.0).value, p("meters_per_dot", 0.18).value
+        )
+        self.mode = p("show", "auto").value
+        self.frame = p("frame_id", "screen_link").value
+        self.stop, self.plugged, self.scan = False, False, None
+        self.said, self.said_at, self.seen_at = "", -9.0, -9.0
+        self.current, self.since, self.parked_since = "ready", self.now(), self.now()
+        self.sent, self.sent_at = None, 0.0
+        self.create_subscription(LaserScan, "scan", self.on_scan, qos_profile_sensor_data)
+        self.create_subscription(Odometry, "odom", self.on_odom, 10)
+        self.create_subscription(String, "robot/status", self.on_status, 10)
+        self.create_subscription(Float64MultiArray, "pan_tilt_controller/commands", self.on_camera, 10)
+        if Detection2DArray:
+            self.create_subscription(Detection2DArray, "labels", self.on_labels, 10)
+        self.create_subscription(BatteryState, "battery_state", self.on_battery, 10)
+        self.create_subscription(Bool, "stop_pressed", self.on_stop, 10)
+        self.create_subscription(String, "screen/show", self.on_show, 10)
+        self.image_pub = self.create_publisher(Image, "screen/dots", 2)
+        self.marker_pub = self.create_publisher(Marker, "screen/marker", 5)
+        dx, dy = SCREEN_W / W, SCREEN_H / 37.5
+        self.points = [
+            Point(x=(x + 0.5 - W / 2) * dx, y=(37.5 / 2 - y - 0.75) * dy, z=0.0008)
+            for y in range(H)
+            for x in range(W)
+        ]
+        self.create_timer(1.0 / p("rate", 10.0).value, self.draw)
+        self.get_logger().info("Screens: auto, demo, " + ", ".join(SCREENS))
+
+    def now(self):
+        return self.get_clock().now().nanoseconds / 1e9
+
+    def on_scan(self, m):
+        self.scan = m
+
+    def read_scan(self):
+        """Only the lidar screen needs the points."""
+        m = self.scan
+        if m:
+            self.state.scan = [
+                (m.angle_min + i * m.angle_increment, r)
+                for i, r in enumerate(m.ranges)
+                if math.isfinite(r) and m.range_min <= r <= m.range_max
+            ]
+
+    def on_odom(self, m):
+        v = m.twist.twist
+        self.state.vx, self.state.vy, self.state.wz = v.linear.x, v.linear.y, v.angular.z
+
+    def on_status(self, m):
+        name, _, text = m.data.strip().partition(":")
+        if name in STATUS:
+            self.said, self.said_at = name, self.now()
+            self.state.text = text or self.state.text
+
+    def on_camera(self, m):
+        if len(m.data) == 2:
+            self.state.pan, self.state.tilt = m.data
+
+    def on_labels(self, m):
+        """The largest label in the picture is the nearest one."""
+        near = max(m.detections, key=lambda d: d.bbox.size_x, default=None)
+        if near and near.bbox.size_y > 14:
+            self.seen_at = self.now()
+            if self.now() - self.said_at > 2:
+                self.state.text = f"BOX-{int(near.id):03d}"
+
+    def on_battery(self, m):
+        self.plugged = m.power_supply_status == BatteryState.POWER_SUPPLY_STATUS_CHARGING
+        if math.isfinite(m.percentage):
+            self.state.battery = max(0.0, min(100.0, 100 * m.percentage))
+
+    def on_stop(self, m):
+        self.stop = m.data
+
+    def on_show(self, m):
+        name = m.data.strip().lower()
+        if name in SCREENS or name in ("auto", "demo"):
+            self.mode = name
+            self.since = self.now()
+        else:
+            self.get_logger().warning(f'No screen "{name}". Use auto, demo, ' + ", ".join(SCREENS))
+
+    def pick(self, t):
+        """Automatic mode: which screen fits what the robot is doing."""
+        s = self.state
+        moving = s.speed > 0.03 or abs(s.wz) > 0.15
+        if moving:
+            self.parked_since = t
+        if self.stop:
+            return "stopped"
+        if 0 <= t - self.said_at < 2:
+            return self.said
+        if moving:
+            return "navigating"
+        if 0 <= t - self.seen_at < 1:
+            return "detected"
+        if self.plugged:
+            return "charging"
+        if s.battery <= 20:
+            return "battery"
+        return "ready" if t - self.parked_since < 20 else "idle"
+
+    def draw(self):
+        t = self.now()
+        if self.mode == "auto":
+            name = self.pick(t)
+        elif self.mode == "demo":
+            name = list(SCREENS)[int((t - self.since) / 4) % len(SCREENS)]
+        else:
+            name = self.mode
+        if name != self.current:
+            if self.mode == "auto" and 0 <= t - self.since < 0.6 and name != "stopped":
+                name = self.current  # no flicker
+            else:
+                self.current, self.since = name, t if self.mode == "auto" else self.since
+        if name == "lidar":
+            self.read_scan()
+        data = picture(name, self.state, t)
+        stamp = self.get_clock().now().to_msg()
+        if data == self.sent and 0 <= t - self.sent_at < 1:
+            return  # nothing new
+        self.sent, self.sent_at = data, t
+        if self.image_pub.get_subscription_count():
+            m = Image(height=H, width=W, encoding="rgb8", step=W * 3, data=data)
+            m.header.stamp, m.header.frame_id = stamp, self.frame
+            self.image_pub.publish(m)
+        if self.marker_pub.get_subscription_count():
+            back = Marker(ns="screen", id=1, type=Marker.CUBE, action=Marker.ADD)
+            back.header.frame_id = self.frame  # black, over the still picture of the robot model
+            back.pose.position.z, back.pose.orientation.w = 0.0002, 1.0
+            back.scale.x, back.scale.y, back.scale.z = SCREEN_W, SCREEN_H, 0.0004
+            back.color.a = 1.0
+            self.marker_pub.publish(back)
+            m = Marker(ns="screen", type=Marker.POINTS, action=Marker.ADD)
+            m.header.frame_id = self.frame  # no stamp: always use the newest position
+            m.pose.orientation.w = 1.0
+            m.scale.x = m.scale.y = 0.0019
+            for i, q in enumerate(self.points):
+                r, g, b = data[3 * i : 3 * i + 3]
+                if r or g or b:
+                    m.points.append(q)
+                    m.colors.append(ColorRGBA(r=r / 255, g=g / 255, b=b / 255, a=1.0))
+            self.marker_pub.publish(m)
+
+
+def main():
+    rclpy.init()
+    node = RobotScreen()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+
+
+if __name__ == "__main__":
+    main()

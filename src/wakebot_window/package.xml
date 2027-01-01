@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>wakebot_window</name>
+  <version>0.2.0</version>
+  <description>Add-on for the Gazebo window: the mission card, four camera views, and driving with the keyboard.</description>
+  <maintainer email="taravit5000@users.noreply.github.com">Taravit</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>gz_gui_vendor</depend>
+  <depend>gz_rendering_vendor</depend>
+  <depend>gz_transport_vendor</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

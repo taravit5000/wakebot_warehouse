@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Builds a warehouse from a settings file:  build_map FILE.yaml [output folder]
+
+colcon build does this for every file in the folder maps, so normally you don't need this program.
+"""
+
+import os
+import sys
+
+import yaml
+from wakebot_warehouse.sdf import build
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    path = os.path.abspath(sys.argv[1])
+    with open(path) as f:
+        settings = yaml.safe_load(f) or {}
+    settings.setdefault("name", os.path.splitext(os.path.basename(path))[0])
+    folder = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else os.path.splitext(path)[0]
+    try:
+        world = build(settings, folder)
+    except ValueError as e:
+        sys.exit(f"Please check {sys.argv[1]}: {e}")
+    lay = world.layout
+    print(
+        f"{settings['name']}: {lay.x1 - lay.x0:.0f} x {lay.y1 - lay.y0:.0f} m, {len(lay.zones)} zones, {len(world.boxes)} labelled boxes, {len(world.moving)} movable things. Files are in {folder}"
+    )
+
+
+if __name__ == "__main__":
+    main()

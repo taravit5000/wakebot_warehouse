@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this project in a paper or a course, please cite it like this."
+title: "Wakebot Warehouse: a ROS 2 and Gazebo warehouse for learning robotics"
+type: software
+authors:
+  - name: "Taravit"
+license: Apache-2.0
+version: 0.2.0
+date-released: 2027-01-01
+repository-code: "https://github.com/taravit5000/wakebot_warehouse"
+keywords: [ros2, gazebo, robotics, simulation, mecanum, warehouse, education]

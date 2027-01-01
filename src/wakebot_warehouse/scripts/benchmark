@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Measures how fast Wakebot Warehouse runs on this computer, and writes a table that you can share.
+
+benchmark                              the easy warehouse in the three graphics settings, with the window: about 3 minutes
+benchmark --maps easy medium hard      all warehouses
+benchmark --presets low                only one graphics setting
+benchmark --no-window                  only the simulation
+benchmark --record                     every test a second time while the screen is recorded (needs ffmpeg and X11)
+
+Real time 100 % means: one second in the warehouse takes one second. The robot drives by itself during the test.
+Nothing is changed for the test: the same physics steps and the same sensors as in the game.
+"""
+
+import argparse
+import csv
+import datetime
+import os
+import platform
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+import rclpy
+from gz.msgs10.double_pb2 import Double
+from gz.msgs10.world_stats_pb2 import WorldStatistics
+from gz.transport13 import Node as GzNode
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image, LaserScan
+from wakebot_warehouse.run import end_with_terminal
+
+FOLDER = os.path.expanduser("~/.wakebot")
+MARK = f"WAKEBOT_BENCHMARK={os.getpid()}"
+TICK = os.sysconf("SC_CLK_TCK")
+CORES = os.cpu_count()
+HEAD = [
+    "map",
+    "graphics",
+    "real time %",
+    "window fps",
+    "CPU %",
+    "memory GB",
+    "GPU %",
+    "GPU memory GB",
+    "ready after s",
+]
+MORE = ["recording", "physics steps per s", "front camera Hz", "moving camera Hz", "lidar Hz", "odometry Hz"]
+
+
+def our_programs():
+    """{pid: (processor seconds, memory in bytes)} of everything that this test started."""
+    out = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                if MARK.encode() not in f.read().split(b"\0"):
+                    continue
+            with open(f"/proc/{pid}/stat") as f:
+                s = f.read().rsplit(")", 1)[1].split()
+            with open(f"/proc/{pid}/smaps_rollup") as f:  # shared memory counts only once
+                pss = next(int(line.split()[1]) for line in f if line.startswith("Pss:"))
+            out[pid] = ((int(s[11]) + int(s[12])) / TICK, pss * 1024)
+        except (OSError, ValueError, StopIteration):
+            pass
+    return out
+
+
+def graphics_card():
+    """(load in %, memory in GB) of the NVIDIA card, or None."""
+    if not shutil.which("nvidia-smi"):
+        return None
+    ask = ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"]
+    try:
+        load, memory = (
+            subprocess.run(ask, capture_output=True, text=True, timeout=5).stdout.splitlines()[0].split(",")
+        )
+        return float(load), float(memory) / 1024
+    except (OSError, IndexError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def computer():
+    """What this computer is."""
+    out = {"system": platform.platform(terse=True), "processor": platform.processor() or "?", "graphics": "?"}
+    try:
+        with open("/etc/os-release") as f:
+            out["system"] = next(x.split("=")[1].strip().strip('"') for x in f if x.startswith("PRETTY_NAME"))
+        with open("/proc/cpuinfo") as f:
+            out["processor"] = (
+                next(x.split(":")[1].strip() for x in f if x.startswith("model name")) + f", {CORES} threads"
+            )
+        with open("/proc/meminfo") as f:
+            out["memory"] = f"{int(f.readline().split()[1]) / 1048576:.0f} GB"
+    except (OSError, StopIteration):
+        pass
+    ask = ["ros2", "run", "wakebot_description", "graphics_card"]
+    out["graphics"] = subprocess.run(ask, capture_output=True, text=True).stdout.strip() or "?"
+    return out
+
+
+class Counter(Node):
+    def __init__(self):
+        super().__init__("benchmark")
+        self.count = dict.fromkeys(("front", "moving", "lidar", "wheels"), 0)
+        for name, kind, topic in (
+            ("front", Image, "camera/image"),
+            ("moving", Image, "ptz_camera/image"),
+            ("lidar", LaserScan, "scan"),
+            ("wheels", Odometry, "odom"),
+        ):
+            self.create_subscription(kind, topic, lambda m, n=name: self.hit(n), qos_profile_sensor_data)
+        self.stats, self.fps, self.gz = None, [], GzNode()
+        self.gz.subscribe(WorldStatistics, "/stats", self.on_stats)
+        self.gz.subscribe(Double, "/warehouse/fps", lambda m: self.fps.append(m.data))
+
+    def hit(self, name):
+        self.count[name] += 1
+
+    def on_stats(self, m):
+        self.stats = (m.sim_time.sec + m.sim_time.nsec * 1e-9, m.iterations)
+
+    def wait(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            rclpy.spin_once(self, timeout_sec=0.05)
+
+
+def recorder():
+    """The ffmpeg on this computer that can record a screen. The one inside Pixi cannot."""
+    for folder in [*os.environ["PATH"].split(":"), "/usr/bin", "/usr/local/bin"]:
+        program = os.path.join(folder, "ffmpeg")
+        if os.access(program, os.X_OK):
+            env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+            out = subprocess.run(
+                [program, "-hide_banner", "-devices"], capture_output=True, text=True, env=env
+            ).stdout
+            if "x11grab" in out:
+                return program, env
+    sys.exit(
+        "--record needs ffmpeg:  sudo apt install ffmpeg\nOr start your own screen recorder, and run the benchmark without --record."
+    )
+
+
+def record_screen():
+    """Records the whole screen, as a screen recorder does."""
+    program, env = recorder()
+    size = (
+        subprocess.run(["xdpyinfo"], capture_output=True, text=True).stdout
+        if shutil.which("xdpyinfo")
+        else ""
+    )
+    size = next((x.split()[1] for x in size.splitlines() if "dimensions:" in x), None)
+    cmd = [program, "-y", "-loglevel", "error", "-f", "x11grab", "-framerate", "30"]
+    cmd += (["-video_size", size] if size else []) + ["-i", os.environ["DISPLAY"]]
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", f"{FOLDER}/benchmark.mp4"]
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, env=env)
+
+
+def measure(name, preset, window, seconds, recording):
+    before, card = graphics_card(), []
+    start = time.time()
+    cmd = [
+        "ros2",
+        "launch",
+        "wakebot_warehouse",
+        "warehouse.launch.py",
+        f"map:={name}",
+        f"graphics:={preset}",
+    ]
+    cmd += [f"gui:={str(window).lower()}", "sound:=false", "autopilot:=true", "mission:=2"]
+    with open(f"{FOLDER}/benchmark.log", "w") as log:
+        env = os.environ | dict([MARK.split("=")])
+        run = subprocess.Popen(
+            cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True, env=env
+        )
+    n, camera = Counter(), None
+    try:
+        while not (n.count["wheels"] and n.count["front"] and (n.fps or not window)):
+            n.wait(0.1)
+            if run.poll() is not None or time.time() - start > 240:
+                sys.exit(f"The warehouse did not open. The reason is in {FOLDER}/benchmark.log")
+        ready = time.time() - start
+        camera = record_screen() if recording else None
+        n.wait(8)  # let everything become calm
+        a, c0, s0, t0 = our_programs(), dict(n.count), n.stats, time.time()
+        n.fps.clear()
+        while time.time() - t0 < seconds:
+            n.wait(1.0)
+            if before:
+                card.append(graphics_card())
+        b, s1, dt = our_programs(), n.stats, time.time() - t0
+        if camera and camera.poll() is not None:
+            sys.exit("The screen recorder stopped. So there is no result with recording.")
+        sim = s1[0] - s0[0]
+        cpu = sum(v[0] - a[p][0] for p, v in b.items() if p in a) / dt * 100
+        card = [c for c in card if c]
+        rate = {k: (n.count[k] - c0[k]) / max(sim, 1e-6) for k in c0}
+        return {
+            "map": name,
+            "graphics": preset,
+            "real time %": round(100 * sim / dt),
+            "window fps": round(sum(n.fps) / len(n.fps), 1) if n.fps else "",
+            "CPU %": round(cpu / CORES),
+            "memory GB": round(sum(v[1] for v in b.values()) / 2**30, 1),
+            "GPU %": round(sum(c[0] for c in card) / len(card)) if card else "",
+            "GPU memory GB": round(max(c[1] for c in card) - before[1], 1) if card else "",
+            "ready after s": round(ready, 1),
+            "recording": "yes" if recording else "no",
+            "physics steps per s": round((s1[1] - s0[1]) / dt),
+            "front camera Hz": round(rate["front"], 1),
+            "moving camera Hz": round(rate["moving"], 1),
+            "lidar Hz": round(rate["lidar"], 1),
+            "odometry Hz": round(rate["wheels"], 1),
+        }
+    finally:
+        if camera:
+            camera.send_signal(signal.SIGINT)
+            camera.wait()
+        n.destroy_node()
+        if run.poll() is None:
+            os.killpg(run.pid, signal.SIGINT)
+            try:
+                run.wait(12)
+            except subprocess.TimeoutExpired:
+                pass
+        for pid in our_programs():
+            os.kill(int(pid), signal.SIGKILL)
+        time.sleep(2)
+
+
+def table(rows, columns):
+    line = lambda cells: "| " + " | ".join(str(c) for c in cells) + " |"
+    return "\n".join(
+        [line(columns), line(["---"] * len(columns))] + [line(r[c] for c in columns) for r in rows]
+    )
+
+
+def main():
+    p = argparse.ArgumentParser(
+        prog="benchmark", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument("--maps", nargs="+", default=["easy"])
+    p.add_argument(
+        "--presets", nargs="+", default=["low", "balanced", "high"], choices=["low", "balanced", "high"]
+    )
+    p.add_argument("--seconds", type=float, default=20, help="how long to measure each time")
+    p.add_argument("--no-window", action="store_true")
+    p.add_argument("--record", action="store_true")
+    a = p.parse_args()
+    os.makedirs(FOLDER, exist_ok=True)
+    if a.record:
+        if not os.environ.get("DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland":
+            sys.exit(
+                "--record works only on an X11 desktop. On Wayland, start your own recorder during the test."
+            )
+        recorder()
+    rclpy.init()
+    end_with_terminal()
+    rows, about = [], computer()
+    for name in a.maps:
+        for preset in a.presets:
+            for recording in (False, True) if a.record else (False,):
+                print(f"Testing {name}, {preset}{', with recording' if recording else ''} ...", flush=True)
+                rows.append(measure(name, preset, not a.no_window, a.seconds, recording))
+                print(
+                    f"  {rows[-1]['real time %']} % of real time, {rows[-1]['window fps'] or '-'} pictures per second",
+                    flush=True,
+                )
+    text = f"## Wakebot Warehouse on this computer, {datetime.date.today()}\n\n"
+    text += "\n".join(f"- {k}: {v}" for k, v in about.items())
+    head = HEAD[:2] + (["recording"] if a.record else []) + HEAD[2:]
+    text += f"\n- window: {'no' if a.no_window else 'yes'}\n\n" + table(rows, head)
+    text += (
+        "\n\nCPU: 100 % means all threads are busy. Sensor rates, per second in the warehouse:\n\n"
+        + table(rows, HEAD[:2] + MORE)
+    )
+    with open(f"{FOLDER}/benchmark.md", "w") as f:
+        f.write(text + "\n")
+    with open(f"{FOLDER}/benchmark.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, HEAD + MORE)
+        w.writeheader()
+        w.writerows(rows)
+    print(f"\n{text}\n\nSaved in {FOLDER}/benchmark.md and benchmark.csv")
+    sys.stdout.flush()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

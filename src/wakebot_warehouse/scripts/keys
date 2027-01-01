@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""The keys of the Gazebo window: drive, look around, missions, views and sound.
+
+The window (package wakebot_window) tells which keys are down. This program turns them into normal ROS 2 messages.
+To drive from a terminal, use the usual program: ros2 run teleop_twist_keyboard teleop_twist_keyboard
+"""
+
+import math
+import time
+
+from geometry_msgs.msg import TwistStamped
+from gz.msgs10.stringmsg_pb2 import StringMsg
+from gz.transport13 import Node as GzNode
+from rclpy.node import Node
+from std_msgs.msg import Float64MultiArray, String
+from wakebot_warehouse.run import run
+
+MOVES = {  # forward, left, turn left. The arrow keys arrive as w, s, a and d
+    "w": (1, 0, 0),
+    "s": (-1, 0, 0),
+    "a": (0, 0, 1),
+    "d": (0, 0, -1),
+    "q": (0, 1, 0),
+    "e": (0, -1, 0),
+}
+MISSION = {"r": "restart", "n": "next", "p": "previous", "f": "free"}
+SPEED = 0.25  # m/s at the start
+STEPS = 0.10, 0.15, 0.25, 0.40, 0.60, 0.90, 1.30, 1.70, 2.10  # m/s, + and - go through them. The last is the top speed
+TURN = 2.8  # rad/s for every m/s
+GENTLE = 0.7  # s until the full speed, so that a short tap is a small step
+
+
+class Keys(Node):
+    def __init__(self):
+        super().__init__("keys")
+        self.wheels = self.create_publisher(TwistStamped, "cmd_vel_key", 10)
+        self.camera = self.create_publisher(Float64MultiArray, "pan_tilt_controller/commands", 10)
+        self.mission = self.create_publisher(String, "game/command", 10)
+        self.sound = self.create_publisher(String, "sound/command", 10)
+        self.speed = self.declare_parameter("speed", SPEED).value
+        self.drives = self.declare_parameter("drive", True).value  # False: only your own program drives
+        self.move, self.since, self.until, self.pan, self.tilt = (0, 0, 0), 0.0, 0.0, 0.0, 0.0
+        self.news, self.said, self.looked = [], "", 0.0
+        self.gz = GzNode()
+        self.window = self.gz.advertise("/warehouse/view", StringMsg)
+        self.gz.subscribe(StringMsg, "/warehouse/keys", lambda m: self.news.append(m.data))
+        self.create_timer(0.04, self.tick)
+        self.create_timer(1.0, self.tell_speed)  # again and again: the window may open later than this program
+        self.get_logger().info(
+            "Click on the Gazebo window and drive with the arrow keys. X closes everything."
+        )
+
+    def tick(self):
+        while self.news:
+            what, keys = self.news.pop(0).split(":", 1)
+            if what == "press":
+                self.press(keys.lower())
+            elif what == "look":  # you drag the picture of the camera
+                self.look(*map(float, keys.split(",")))
+            else:  # the keys that are down now, 20 times per second
+                self.hold(keys)
+        now = time.monotonic()
+        if now < self.until:
+            self.drive(min(1.0, 0.35 + 0.65 * (now - self.since) / GENTLE))
+        elif self.until > 0.0:  # you let go: stop now
+            self.until = 0.0
+            self.drive(0.0)
+
+    def hold(self, keys):
+        now = time.monotonic()
+        step, self.looked = 0.9 * min(0.3, now - self.looked), now  # rad: 50 degrees per second
+        left, up = ("j" in keys) - ("l" in keys), ("i" in keys) - ("k" in keys)
+        if left or up:
+            self.look(step * left, step * up)
+        moves = [MOVES[k] for k in keys if k in MOVES]
+        if moves and not self.drives:
+            self.window.publish(StringMsg(data="say Only your code drives"))
+            return
+        if moves:
+            if now > self.until:
+                self.since = now
+            self.move = tuple(max(-1, min(1, sum(m[i] for m in moves))) for i in range(3))
+            self.until = now + 0.3
+        elif self.until > 0.0:
+            self.until = now
+
+    def press(self, k):
+        if k == "x":
+            raise KeyboardInterrupt
+        if k in MISSION:
+            self.until = min(self.until, time.monotonic())
+            if k != "f":
+                self.look(-self.pan, -self.tilt)
+            self.mission.publish(String(data=MISSION[k]))
+        elif k in "+=-_":
+            faster = [v for v in STEPS if v > self.speed + 0.01]
+            slower = [v for v in STEPS if v < self.speed - 0.01]
+            self.speed = (faster or STEPS[-1:])[0] if k in "+=" else (slower or STEPS[:1])[-1]
+            top = ", the top speed" * (self.speed == STEPS[-1])
+            self.window.publish(StringMsg(data=f"say Speed {self.speed:.2f} m/s{top}"))
+            self.tell_speed()
+        elif k in "v1234hc":
+            self.window.publish(StringMsg(data={"v": "next", "h": "hide", "c": "camera"}.get(k, k)))
+        elif k == "m":
+            self.sound.publish(String(data="mute"))
+        elif k == "u":
+            self.look(-self.pan, -self.tilt)
+        elif k == " ":  # stop
+            self.until = min(self.until, time.monotonic())
+
+    def look(self, left, up):
+        """Turns the moving camera by so many rad. Lower than 20 degrees it would only see the robot itself."""
+        self.pan = max(-1.57, min(1.57, self.pan + left))
+        self.tilt = max(-0.35, min(1.04, self.tilt + up))
+        self.camera.publish(Float64MultiArray(data=[self.pan, self.tilt]))
+        side, high = (round(math.degrees(v)) for v in (self.pan, self.tilt))
+        text = f"{abs(side)}° {'left' if side > 0 else 'right'}" * bool(side)
+        text += ", " * bool(side and high) + f"{abs(high)}° {'up' if high > 0 else 'down'}" * bool(high)
+        if text != self.said:
+            self.said = text
+            self.window.publish(StringMsg(data=f"say Camera {text or 'straight ahead'}"))
+
+    def tell_speed(self):
+        self.window.publish(StringMsg(data=f"speed {self.speed:.2f}"))
+
+    def drive(self, part):
+        """part: 0 to 1, how much of the speed"""
+        m = TwistStamped()
+        m.header.stamp = self.get_clock().now().to_msg()
+        x, y, turn = (v * part for v in self.move)
+        size = max(1.0, (x * x + y * y) ** 0.5)
+        m.twist.linear.x, m.twist.linear.y = x / size * self.speed, y / size * self.speed
+        m.twist.angular.z = turn * min(1.8, TURN * self.speed)
+        self.wheels.publish(m)
+
+
+run(Keys)

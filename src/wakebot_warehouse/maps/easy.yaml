@@ -1,0 +1,19 @@
+# EASY: follow the line. Change a value, then: colcon build
+name: easy
+title: Follow the line
+seed: 4                      # another number gives other boxes on the shelves
+aisles: 2                    # 1 to 8
+bays: 3                      # sections in each rack, 1 to 6
+light: day                   # day or night
+line: full                   # full or worn
+arrangement: organized       # organized: A boxes near the road. randomized: anywhere
+movable_boxes: 4             # loose boxes in RECEIVING, 0 to 6. Three more stand in the testing area
+
+missions:                    # goals: a stop, a zone, a parking bay, "box" (read a label at a new stop) or "sort"
+  - {name: First drive,      text: "Drive to RECEIVING",                             goals: [Z01]}
+  - {name: Follow the line,  text: "Visit the stops A1, A2 and A3",                  goals: [A1, A2, A3]}
+  - {name: Warehouse tour,   text: "Receiving, packing, then shipping",              goals: [Z01, Z04, Z05]}
+  - {name: Parking,          text: "Park in bay P1 and stand still",                 goals: [P1], stand: true}
+  - {name: Read a label,     text: "Stop next to a shelf and read a box label",      goals: [box]}
+  - {name: Full shift,       text: "Read a box label at all 6 stops, then go to the charger", goals: [box, box, box, box, box, box, Z06], stand: true}
+  - {name: Sort the boxes,   text: "Push every box into the field with its letter",  goals: [sort, sort, sort]}

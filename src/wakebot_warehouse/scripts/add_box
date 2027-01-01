@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Puts a loose box into the open warehouse:  ros2 run wakebot_warehouse add_box SIZE X Y [TURN in degrees] [HEIGHT in metres]
+
+SIZE is S, M or L (see config/boxes.yaml). X and Y are metres: 0 0 is the charger, X goes along the main road, Y to its left.
+Example: a large box on the road, 3 metres in front of the charger:   ros2 run wakebot_warehouse add_box L 3 0
+"""
+
+import math
+import os
+import sys
+
+import rclpy
+from rcl_interfaces.srv import GetParameters
+from wakebot_warehouse.gazebo import Warehouse
+from wakebot_warehouse.products import SIZES, text
+
+
+def open_map():
+    """The program clock knows which map is open."""
+    rclpy.init()
+    node = rclpy.create_node("add_box")
+    ask = node.create_client(GetParameters, "/clock/get_parameters")
+    if not ask.wait_for_service(5.0):
+        sys.exit("No warehouse is open. Start one first: ros2 launch wakebot_warehouse easy.launch.py")
+    answer = ask.call_async(GetParameters.Request(names=["scene"]))
+    rclpy.spin_until_future_complete(node, answer, timeout_sec=5.0)
+    return os.path.dirname(answer.result().values[0].string_value)
+
+
+def main():
+    a = sys.argv[1:]
+    try:
+        size, x, y = a[0].upper(), float(a[1]), float(a[2])
+        turn, z = float(a[3]) if len(a) > 3 else 0.0, float(a[4]) if len(a) > 4 else 0.0
+        SIZES[size]
+    except (IndexError, ValueError, KeyError):
+        sys.exit(__doc__)
+    house = Warehouse(open_map())
+    there = house.names()
+    name = next(n for n in (f"added_{k}" for k in range(1, 1000)) if n not in there)
+    if not house.add_box(size, name, x, y, z, math.radians(turn)):
+        sys.exit("Gazebo did not answer. Is the warehouse paused or closing?")
+    print(f"{name}: {size}, {text(size)}, {SIZES[size][3]:g} kg, at x {x:g}, y {y:g}")
+    sys.stdout.flush()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

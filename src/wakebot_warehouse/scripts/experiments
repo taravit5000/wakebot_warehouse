@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Lets the robot repeat one mission many times, and changes something every time. Writes all results, also the bad ones.
+
+experiments                    all conditions, about 25 runs. This takes 1 to 2 hours
+experiments --only night start only some conditions
+experiments --list             show the conditions
+
+The robot uses only its own sensors (see scripts/autopilot). The referee and this program know the true positions.
+Results: ~/.wakebot/experiments.csv and experiments.md
+"""
+
+import argparse
+import csv
+import json
+import math
+import os
+import random
+import signal
+import subprocess
+import sys
+import time
+
+import rclpy
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import PoseStamped
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import String
+from tf2_msgs.msg import TFMessage
+from wakebot_warehouse.gazebo import Warehouse
+from wakebot_warehouse.sdf import build
+from wakebot_warehouse.run import end_with_terminal
+
+OUT = os.path.expanduser("~/.wakebot")
+LIMIT = 300  # s in the warehouse: then the run counts as not finished
+# name: (what changes, settings of the map, number of runs, options)
+CONDITIONS = {
+    "baseline": ("nothing changes", {}, 3, {}),
+    "start": ("starts at another place, turned any way", {}, 4, {"start": True}),
+    "boxes": (
+        "other boxes at random places on the shelves",
+        {"arrangement": "randomized", "seed": 21},
+        2,
+        {},
+    ),
+    "boxes2": ("again other boxes", {"arrangement": "randomized", "seed": 22}, 2, {}),
+    "labels": (
+        "every second label is missing or covered with tape",
+        {"missing_labels": 18, "dirty_labels": 18, "seed": 23},
+        3,
+        {},
+    ),
+    "night": ("night light and a worn line", {"light": "night", "line": "worn"}, 2, {}),
+    "obstacles": ("two boxes stand on the line", {}, 4, {"obstacles": 2}),
+    "carts": ("one cart drives on the road", {"carts": 1}, 2, {}),
+    "slow": ("the simulation runs at 20 % speed", {}, 1, {"speed": 0.2}),
+    "everything": (
+        "night, other boxes, 20 bad labels, two obstacles, another start",
+        {
+            "light": "night",
+            "line": "worn",
+            "arrangement": "randomized",
+            "missing_labels": 10,
+            "dirty_labels": 10,
+            "seed": 24,
+        },
+        3,
+        {"start": True, "obstacles": 2},
+    ),
+}
+HEAD = [
+    "condition",
+    "run",
+    "finished",
+    "time s",
+    "boxes",
+    "of",
+    "bumps",
+    "driven m",
+    "position error mean cm",
+    "position error max cm",
+    "start",
+    "obstacles",
+    "note",
+]
+
+
+class Watcher(Node):
+    """Reads the referee and compares where the robot thinks it is with where it is."""
+
+    def __init__(self):
+        super().__init__("experiments")
+        keep = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.game, self.true, self.errors, self.words = None, None, [], []
+        self.create_subscription(
+            String, "game/state", lambda m: setattr(self, "game", json.loads(m.data)), keep
+        )
+        self.create_subscription(String, "game/events", lambda m: self.words.append(m.data), 10)
+        self.create_subscription(TFMessage, "game/poses", self.on_true, 10)
+        self.create_subscription(PoseStamped, "robot/pose", self.on_guess, 10)
+        self.order = self.create_publisher(String, "game/command", 10)
+
+    def on_true(self, m):
+        for t in m.transforms:
+            if t.child_frame_id == "wakebot":
+                self.true = (t.transform.translation.x, t.transform.translation.y)
+
+    def on_guess(self, m):
+        if self.true and self.game and self.game["state"] == "running":
+            self.errors.append(math.dist(self.true, (m.pose.position.x, m.pose.position.y)))
+
+    def until(self, ready, wall):
+        end = time.time() + wall
+        while time.time() < end:
+            rclpy.spin_once(self, timeout_sec=0.05)
+            if ready():
+                return True
+        return False
+
+
+def spots(scene, r, n):
+    """Places on the line for boxes that somebody forgot: on the road and in front of an aisle. Not where the robot starts."""
+    out, aisles = [], list(scene["aisles"].values())
+    while len(out) < n:
+        x, y = (
+            (r.uniform(2.2, 9.5), r.uniform(-0.12, 0.12))
+            if r.random() < 0.7
+            else (r.choice(aisles), r.uniform(1.0, 1.4))
+        )
+        if all(math.dist((x, y), q[:2]) > 1.5 for q in out):
+            out.append((round(x, 2), round(y, 2), round(r.uniform(-1.5, 1.5), 2), r.choice("SM")))
+    return out
+
+
+def group(name, runs, base, seed):
+    """One condition: builds the map, opens it, and lets the robot play."""
+    text, change, n, options = CONDITIONS[name]
+    folder = f"{OUT}/experiments/{name}"
+    settings = base | change | {"name": f"easy_{name}"}
+    build(settings, folder)
+    if "speed" in options:
+        for f in os.listdir(folder):
+            if f.endswith(".sdf"):
+                with open(f"{folder}/{f}") as g:
+                    s = g.read()
+                with open(f"{folder}/{f}", "w") as g:
+                    g.write(s.replace("<real_time_factor>1.0<", f"<real_time_factor>{options['speed']}<"))
+    with open(f"{folder}/scene.json") as f:
+        scene = json.load(f)
+    mission = next(i for i, m in enumerate(scene["missions"], 1) if m["name"] == "Full shift")
+    cmd = [
+        "ros2",
+        "launch",
+        "wakebot_warehouse",
+        "warehouse.launch.py",
+        f"map:={folder}",
+        "graphics:=low",
+        "gui:=false",
+    ]
+    cmd += ["sound:=false", "autopilot:=true", f"mission:={mission}"]
+    log = open(f"{OUT}/experiments_{name}.log", "w")
+    run = subprocess.Popen(cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    w, house, r = Watcher(), Warehouse(folder, "low"), random.Random(f"{seed} {name}")
+    try:
+        if not w.until(lambda: w.game and w.true, 200):
+            yield dict(condition=name, run=0, finished="no", note="did not open")
+            return
+        for k in range(1, (runs or n) + 1):
+            things = spots(scene, r, options.get("obstacles", 0))
+            for i, (x, y, yaw, size) in enumerate(things):
+                house.add_box(size, f"forgotten_{i}", x, y, 0.0, yaw)
+            start = (0.0, 0.0, 0.0)
+            while options.get("start"):
+                start = (
+                    round(r.uniform(-0.1, 3.4), 2),
+                    round(r.uniform(-0.6, 0.6), 2),
+                    round(r.uniform(-180, 180)),
+                )
+                if all(math.dist(start[:2], q[:2]) > 0.8 for q in things):
+                    break
+            w.order.publish(String(data="start {} {} {}".format(*start)))
+            w.until(lambda: False, 1.0)
+            w.until(lambda: w.game["state"] == "ready", 20)
+            w.errors, w.words, begin = [], [], time.time()
+            over = lambda: w.game["state"] == "done" or w.game["time"] > LIMIT
+            w.until(over, 3000)
+            g, e = w.game, w.errors or [0.0]
+            bumps = [x for x in w.words if x.startswith("Bump")]
+            yield {
+                "condition": name,
+                "run": k,
+                "finished": "yes" if g["state"] == "done" else "no",
+                "time s": g["time"],
+                "boxes": len(g["found"]),
+                "of": len(scene["stops"]),
+                "bumps": g["bumps"],
+                "driven m": g["distance"],
+                "position error mean cm": round(100 * sum(e) / len(e), 1),
+                "position error max cm": round(100 * max(e), 1),
+                "start": "{} {} {}".format(*start),
+                "obstacles": "; ".join(f"{s} at {x} {y}" for x, y, _, s in things),
+                "note": ", ".join(bumps) or f"{time.time() - begin:.0f} s of real time",
+            }
+            for i in range(len(things)):
+                house.remove(f"forgotten_{i}")
+    finally:
+        w.destroy_node()
+        os.killpg(run.pid, signal.SIGINT)
+        try:
+            run.wait(12)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(run.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        time.sleep(3)
+
+
+def summary(rows):
+    line = lambda cells: "| " + " | ".join(str(c) for c in cells) + " |"
+    head = [
+        "What changes",
+        "Runs",
+        "Finished",
+        "Boxes read",
+        "Bumps",
+        "Time (s)",
+        "Position error, mean / worst (cm)",
+    ]
+    out = [line(head), line(["---"] * len(head))]
+    for name in dict.fromkeys(r["condition"] for r in rows):
+        q = [r for r in rows if r["condition"] == name and r["run"]]
+        if not q:
+            continue
+        t = sorted(r["time s"] for r in q if r["finished"] == "yes") or [0]
+        out.append(
+            line(
+                [
+                    CONDITIONS[name][0],
+                    len(q),
+                    sum(r["finished"] == "yes" for r in q),
+                    f"{sum(r['boxes'] for r in q)} of {sum(r['of'] for r in q)}",
+                    sum(r["bumps"] for r in q),
+                    f"{t[0]:.0f} to {t[-1]:.0f}" if len(t) > 1 else f"{t[0]:.0f}",
+                    f"{sum(r['position error mean cm'] for r in q) / len(q):.1f} / {max(r['position error max cm'] for r in q):.1f}",
+                ]
+            )
+        )
+    return "\n".join(out)
+
+
+def main():
+    p = argparse.ArgumentParser(
+        prog="experiments", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument("--only", nargs="+", choices=list(CONDITIONS))
+    p.add_argument("--runs", type=int, help="runs for each condition")
+    p.add_argument("--seed", type=int, default=1, help="another number gives other places and boxes")
+    p.add_argument("--list", action="store_true")
+    a = p.parse_args()
+    if a.list:
+        print("\n".join(f"{k:12s} {n} runs   {text}" for k, (text, _, n, _) in CONDITIONS.items()))
+        return
+    os.makedirs(f"{OUT}/experiments", exist_ok=True)
+    with open(os.path.join(get_package_share_directory("wakebot_warehouse"), "maps", "easy.yaml")) as f:
+        base = yaml.safe_load(f)
+    rclpy.init()
+    end_with_terminal()
+    rows = []
+    with open(f"{OUT}/experiments.csv", "w", newline="") as f:
+        table = csv.DictWriter(f, HEAD)
+        table.writeheader()
+        for name in a.only or CONDITIONS:
+            print(f"{name}: {CONDITIONS[name][0]}", flush=True)
+            for row in group(name, a.runs, base, a.seed):
+                rows.append(row)
+                table.writerow(row)
+                f.flush()
+                print(
+                    "  " + ", ".join(f"{k} {v}" for k, v in row.items() if k != "condition" and v != ""),
+                    flush=True,
+                )
+    text = summary(rows)
+    with open(f"{OUT}/experiments.md", "w") as f:
+        f.write(text + "\n")
+    print(f"\n{text}\n\nAll runs: {OUT}/experiments.csv")
+    sys.stdout.flush()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

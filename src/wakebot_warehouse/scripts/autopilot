@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""A robot that plays the missions by itself, with its own sensors: an example, and a check that every mission can be done.
+
+What it knows before it starts, as every robot in a real warehouse:
+    the floor plan (walls, shelves, tables), the blue line, the places, and the order: "go to A2", "read a box label at a new stop"
+What it has to find out with its sensors:
+    where it stands     lidar + floor plan (where.py), blue line in the front camera (line.py), and the wheels in between
+    what is in the way  lidar: carts, boxes, people, closed aisles
+    where the boxes are moving camera, and the label reader
+It never uses the true position, the list of the boxes, the traffic or the closed aisles.
+
+Publishes /robot/status (std_msgs/String) for the face: ready, navigating, searching, detected:BOX-014, waiting, blocked, charging, done,
+and /robot/pose (geometry_msgs/PoseStamped): where the robot thinks it is.
+"""
+
+import json
+import math
+
+import numpy as np
+from geometry_msgs.msg import PoseStamped, TwistStamped
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from sensor_msgs.msg import Image, LaserScan
+from std_msgs.msg import Float64MultiArray, String
+from vision_msgs.msg import Detection2DArray
+from wakebot_warehouse.around import HALF, SPACE, Line, careful
+from wakebot_warehouse.layout import DECK
+from wakebot_warehouse.line import blue_on_floor, correct, segments
+from wakebot_warehouse.missions import load, places_of
+from wakebot_warehouse.route import Route
+from wakebot_warehouse.run import run
+from wakebot_warehouse.where import Plan, moved, points_of
+
+DT = 0.05  # s between two decisions
+ROOM = 0.07  # m, and this much room on both sides
+FRONT = 0.36  # m, the robot stops this far from something (from its middle)
+STOP = 0.05  # m, when it drives beside the line: this far before the free space ends
+LOST = 0.25  # so well does the lidar fit the floor plan at a wrong place. Right place: 0.6, between a cart and a barrier 0.35
+PATIENCE = 6.0  # s without coming closer to the goal, before the robot takes another way
+# at a stop the camera looks at these places: left or right, and how high (rad)
+LOOKS = [(1, 0.15), (1, 0.62), (-1, 0.15), (-1, 0.62)]
+LOOK_TIME = 1.1  # s for each
+CREEP = (0.0, 0.35, -0.35)  # m along the shelf, when no label is in view
+
+
+def wrap(a):
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+class Autopilot(Node):
+    def __init__(self):
+        super().__init__("autopilot")
+        self.fast = self.declare_parameter("speed", 0.55).value
+        self.all = self.declare_parameter("all_missions", True).value
+        self.learn(load(self.declare_parameter("scene", "").value))
+        self.words = self.create_publisher(String, "robot/status", 10)
+        self.pose = self.create_publisher(PoseStamped, "robot/pose", 10)
+        self.wheels = self.create_publisher(TwistStamped, "cmd_vel", 10)
+        self.camera = self.create_publisher(Float64MultiArray, "pan_tilt_controller/commands", 10)
+        self.command = self.create_publisher(String, "game/command", 10)
+        sub, sensor = self.create_subscription, qos_profile_sensor_data
+        sub(Odometry, "odom", self.on_odometry, 10)
+        sub(LaserScan, "scan", self.on_scan, sensor)
+        sub(Image, "camera/image", self.on_image, sensor)
+        sub(Detection2DArray, "labels", self.on_labels, 10)
+        keep = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        sub(String, "game/state", self.on_state, keep)
+        self.create_timer(DT, self.tick)
+        self.create_timer(0.25, lambda: self.words.publish(String(data=self.word)))
+
+    def learn(self, scene):
+        """What the robot knows before it starts: only the floor plan. Everything else in the file is for the referee."""
+        self.map = {k: scene[k] for k in ("bounds", "fixed", "zones", "stops", "lines", "aisles", "start")}
+        self.plan, self.route, self.seg = Plan(self.map), Route(self.map), segments(self.map)
+        self.places = places_of(self.map)
+        self.zones = {z["id"]: z for z in self.map["zones"]}
+        self.deck = next((z for z in self.map["zones"] if z["kind"] == "inspection"), None)
+        self.here = None  # where the robot is: it has to find out
+        self.odo, self.speed, self.points, self.scan_odo = (
+            None,
+            [0.0, 0.0, 0.0],
+            None,
+            None,
+        )  # from the sensors
+        self.game, self.key, self.goal_stop, self.way, self.tried = None, None, None, [], set()  # the task
+        self.wake_up, self.lost, self.reading, self.after = 0.0, 0, 0.0, 0.0
+        self.stuck, self.shortest = (
+            0.0,
+            9999,
+        )  # s without coming closer, and the shortest way to the goal so far (points)
+        self.side, self.seen, self.word = 0.0, None, "ready"
+
+    def seconds(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    # ---- where am I ----
+    def on_odometry(self, m):
+        """The wheels tell how far the robot moved since the last message."""
+        p, q, v = m.pose.pose.position, m.pose.pose.orientation, m.twist.twist
+        self.speed = [v.linear.x, v.linear.y, v.angular.z]
+        new = (p.x, p.y, 2 * math.atan2(q.z, q.w))
+        if self.odo and self.here:
+            c, s = math.cos(self.here[2] - self.odo[2]), math.sin(self.here[2] - self.odo[2])
+            dx, dy = new[0] - self.odo[0], new[1] - self.odo[1]
+            self.here = (
+                self.here[0] + c * dx - s * dy,
+                self.here[1] + s * dx + c * dy,
+                wrap(self.here[2] + new[2] - self.odo[2]),
+            )
+        self.odo = new
+
+    def on_scan(self, m):
+        if self.seconds() < self.wake_up:
+            return
+        self.points, self.scan_odo = points_of(m.ranges, m.angle_min, m.angle_increment), self.odo
+        if self.here is None or self.on_ramp() or len(self.points) < 60:
+            return
+        some = self.points[:: max(1, len(self.points) // 180)]
+        self.lost = self.lost + 1 if self.plan.match(self.here, some) < LOST else 0
+        if self.lost > 20:  # for two seconds almost nothing fits: somebody moved the robot, or it slipped
+            self.get_logger().info("I am lost. I look around again.")
+            self.lost, self.here, self.way = 0, None, None
+            return
+        better, n = self.plan.fit(self.here, some)
+        if n > 60 and math.dist(better[:2], self.here[:2]) < 0.25:
+            x, y, a = self.here
+            self.here = (
+                x + 0.5 * (better[0] - x),
+                y + 0.5 * (better[1] - y),
+                wrap(a + 0.5 * wrap(better[2] - a)),
+            )
+
+    def on_image(self, m):
+        """The blue line is painted with care, so it corrects the last centimetres."""
+        if self.here is None or self.on_ramp():
+            return
+        picture = np.frombuffer(m.data, "u1").reshape(m.height, m.width, 3)
+        pose, n = correct(self.here, blue_on_floor(picture), self.seg, reach=0.12, trust=0.3)
+        if n:
+            self.here = pose
+
+    def on_ramp(self, x=None, y=None):
+        """On the ramp and on the deck the lidar looks over the shelves, so there the robot trusts only its wheels."""
+        if self.deck is None:
+            return False
+        x, y = (x, y) if x is not None else self.here[:2]
+        w, d = self.deck["size"]
+        ramp = abs(x - DECK["ramp_x"]) < DECK["ramp_width"] / 2 and y < DECK["ramp_y"] + 0.15
+        return ramp or (abs(x - self.deck["x"]) < w / 2 and abs(y - self.deck["y"]) < d / 2)
+
+    def find_myself(self):
+        """At the start of a mission the robot does not know where it stands. It compares the lidar with the whole floor plan."""
+        pose, fits, second = self.plan.find(self.points, self.map["start"])
+        self.here = pose
+        sure = "" if second is None or fits - second[0] > 0.03 else ". Another place looks almost the same"
+        self.get_logger().info(
+            f"I am at x {pose[0]:.2f}, y {pose[1]:.2f}, turned {math.degrees(pose[2]):.0f} degrees. "
+            f"The lidar fits the floor plan by {100 * fits:.0f} %{sure}."
+        )
+
+    # ---- what to do ----
+    def on_state(self, m):
+        g = json.loads(m.data)
+        if self.game is None or g["run"] != self.game["run"]:
+            # a new start: somebody puts the robot back to the charger. Then it looks around
+            self.here, self.points, self.wake_up = None, None, self.seconds() + 0.8
+            self.tried, self.key = set(), None
+            self.route.shut.clear()
+        self.game = g
+        key = (g["mission"], g["checkpoint"], g["state"] == "done")
+        if key != self.key:
+            self.key, self.goal_stop, self.way = key, None, None
+
+    def make_plan(self):
+        """The points to the next goal. None: there is no way."""
+        goal, self.reading, self.stuck, self.shortest = self.game["goal"], 0.0, 0.0, 9999
+        if goal == "box":  # the nearest stop where nobody has read a label in this mission
+            far, _ = self.route.search(self.here[:2])
+            best = None
+            for name, (x, y, _) in self.map["stops"].items():
+                if name in self.game["stops"] or name in self.tried:
+                    continue
+                d = far.get(self.route.nearest((x, y)), 99)
+                if best is None or d < best[0]:
+                    best = (d, name)
+            if best is None:
+                self.tried.clear()
+                return None
+            self.goal_stop = goal = best[1]
+        x, y = self.zones[goal]["goal"][:2] if goal in self.zones else self.places[goal][:2]
+        way = self.route.way(self.here[:2], (x, y))
+        return way + [(x, y)] if way else None
+
+    # ---- drive ----
+    def nearby(self):
+        """What the lidar sees within 1.6 m. The picture is up to 0.1 s old, but the wheels tell how far the robot moved since."""
+        P = self.points[np.hypot(*self.points.T) < 1.6]
+        old, new = self.scan_odo or self.odo, self.odo
+        c, s = math.cos(new[2]), math.sin(new[2])
+        return (moved(old, P) - new[:2]) @ np.array([[c, -s], [s, c]])
+
+    def room(self, way, far):
+        """How far the robot can go in this direction (robot frame) before something is in the way."""
+        P = self.near
+        ahead, aside = P @ [math.cos(way), math.sin(way)], abs(P @ [-math.sin(way), math.cos(way)])
+        wide = (
+            HALF * (abs(math.cos(way)) + abs(math.sin(way))) + ROOM
+        )  # a square that moves corner first is wider
+        k = (aside < wide) & (ahead > 0.12) & (ahead < far)
+        return float(ahead[k].min()) if k.any() else far
+
+    def around(self):
+        """Something is on the line: drive beside it. Returns the speed, the direction and how far to turn."""
+        line = Line(self.way, moved(self.here, self.near), self.here)
+        self.side = line.best(self.side)
+        # forward as far as the way in front of the robot is free, and to the side at the same time
+        ahead = min(self.fast, math.sqrt(max(0.0, line.free(line.now, SPACE - 0.02, here=True) - STOP)))
+        aside = max(-0.25, min(0.25, 1.5 * (self.side - line.now))) if line.slide(self.side) else 0.0
+        v = ahead * line.along[0] + aside * line.left[0]
+        speed = min(self.fast, float(np.hypot(*v)))
+        if speed < 0.02:  # stands still: then say which way it wants to go
+            speed, v = 0.0, line.along[0]
+        return speed, math.atan2(v[1], v[0]), line.straight()
+
+    def follow(self):
+        """Along the line, but around things that stand on it. Returns the speeds: forward, left, turn."""
+        x, y, a = self.here
+        i = min(range(min(12, len(self.way))), key=lambda k: math.dist(self.way[k], (x, y)))
+        self.way = self.way[i:]
+        gx, gy = self.way[-1]
+        left = math.dist((x, y), (gx, gy))
+        if left < 0.03:
+            self.way = []
+            return [0.0, 0.0, 0.0]
+        last = len(self.way) < 2 or (len(self.way) < 6 and left < 0.6)
+        k = min(len(self.way) - 1, 5)
+        tx, ty = self.way[k]
+        b = self.way[max(0, k - 3)] if k else (x, y)
+        along = (
+            math.atan2(ty - b[1], tx - b[0]) if math.dist((tx, ty), b) > 0.05 else math.atan2(ty - y, tx - x)
+        )
+        way, turn = math.atan2(ty - y, tx - x), None
+        free = self.room(wrap(way - a), left + 0.22 if last else 1.3)
+        speed = min(self.fast, math.sqrt(max(0.0, free - FRONT)))
+        if last:
+            self.side = 0.0
+            speed = min(speed if free < left + 0.21 else self.fast, 1.6 * left + 0.02)
+        elif free < 1.1 or abs(self.side) > 0.05:  # something stands on the line, or we are beside it
+            speed, way, turn = self.around()
+        # which way to look: along the line. In an aisle keep the direction, and drive backwards out of it
+        aisle = min(self.map["aisles"].values(), key=lambda v: abs(v - x))
+        among = abs(aisle - x) < 0.4 and any(abs(y - s[1]) < 0.85 for s in self.map["stops"].values())
+        look = round(a / math.pi - 0.5) * math.pi + math.pi / 2 if among else along if not last else a
+        turn = wrap(look - a) if turn is None else turn
+        speed *= max(0.25, 1.1 - abs(turn))
+        if len(self.near) and np.hypot(*self.near.T).min() < 0.30 and abs(turn) > 0.3:
+            turn = 0.0  # no room to turn here: the corners would touch
+        # waiting for a cart is fine, but not forever, and not by driving to and fro next to it
+        if len(self.way) < self.shortest:
+            self.shortest, self.stuck = len(self.way), 0.0
+        self.stuck += DT
+        self.word = "waiting" if speed < 0.02 or self.stuck > 2.0 else "navigating"
+        if self.stuck > PATIENCE:
+            self.other_way()
+        v = [speed * math.cos(way - a), speed * math.sin(way - a), max(-1.8, min(1.8, 2.6 * turn))]
+        return careful(self.near, v, self.speed)
+
+    def other_way(self):
+        """Nobody moved. Remember the piece of the line in front of the robot, and plan again."""
+        self.word, x, y = "blocked", *self.here[:2]
+        there = self.way[min(5, len(self.way) - 1)]
+        self.route.block(there)
+        self.get_logger().info(
+            "The way is blocked near x {:.1f}, y {:.1f}. I look for another one.".format(*there)
+        )
+        if self.goal_stop and math.dist(self.map["stops"][self.goal_stop][:2], (x, y)) < 0.9:
+            self.tried.add(self.goal_stop)
+        self.way = self.make_plan()
+        if self.way is None:  # no other way: forget it, and try again
+            self.route.shut.clear()
+
+    def on_labels(self, m):
+        if self.reading and m.header.frame_id != "camera_optical_frame" and m.detections:
+            near = max(m.detections, key=lambda d: d.bbox.size_x)
+            self.seen = f"BOX-{int(near.id):03d}"
+
+    def read(self):
+        """Stand still next to the shelf and look for a label: left and right, low and high."""
+        x, y, a = self.here
+        n = int(self.reading / LOOK_TIME)
+        self.reading += DT
+        if n >= len(LOOKS) * len(CREEP):
+            self.get_logger().info(f"No readable label at {self.goal_stop}.")
+            self.tried.add(self.goal_stop)
+            self.key = None
+            return [0.0, 0.0, 0.0]
+        side, up = LOOKS[n % len(LOOKS)]
+        left = side if math.sin(a) > 0 else -side
+        self.look(left * math.pi / 2, up)
+        self.word = f"detected:{self.seen}" if self.seen else "searching"
+        sx, sy, _ = self.map["stops"][self.goal_stop]
+        dx, dy = sx - x, sy + CREEP[n // len(LOOKS)] - y
+        if self.seen or math.hypot(dx, dy) < 0.04:
+            return [0.0, 0.0, 0.0]
+        way = math.atan2(dy, dx) - a
+        v = min(0.15, 1.5 * math.hypot(dx, dy)) if self.room(wrap(way), 0.6) > FRONT else 0.0
+        return [v * math.cos(way), v * math.sin(way), 0.0]
+
+    def look(self, pan, tilt):
+        self.camera.publish(Float64MultiArray(data=[float(pan), float(tilt)]))
+
+    def tick(self):
+        g = self.game
+        if self.odo is None or self.points is None or g is None or g["state"] == "free":
+            return
+        v = [0.0, 0.0, 0.0]
+        if self.here is None:
+            self.word = "ready"
+            self.find_myself()
+        if g["state"] == "done":
+            home = math.dist(self.here[:2], self.map["start"][:2]) < 0.4
+            self.after += DT
+            self.word = "charging" if home and self.after > 2 else "done"
+            self.look(0, 0)
+            if self.after > 3.5 and self.all and g["mission"] < g["missions"]:
+                self.after = 0.0
+                self.command.publish(String(data="next"))
+        elif g["goal"] == "sort":
+            self.word = "idle"  # this one is for you
+        else:
+            self.after = 0.0
+            self.near = self.nearby()
+            if (
+                self.deck is not None
+            ):  # the ramp looks like a wall to the lidar, but the floor plan says it is a ramp
+                x, y, a = self.here
+                if self.on_ramp():
+                    self.near = self.near[np.hypot(*self.near.T) < 0.45]
+                c, s = math.cos(a), math.sin(a)
+                W = self.near @ np.array([[c, s], [-s, c]]) + [x, y]
+                self.near = self.near[[not self.on_ramp(*w) for w in W]] if len(W) else self.near
+            if self.way is None:
+                self.seen, self.way = None, self.make_plan()
+                if self.way is None:
+                    self.word = "blocked"
+                    self.route.shut.clear()
+            if self.way:
+                if not self.goal_stop or math.dist(self.here[:2], self.way[-1]) > 1.2:
+                    self.look(0, 0)
+                else:  # almost there: turn the camera to the shelf already
+                    self.look(math.pi / 2 if math.sin(self.here[2]) > 0 else -math.pi / 2, LOOKS[0][1])
+                v = self.follow()
+            elif self.goal_stop and self.way is not None:
+                v = self.read()
+        if self.here:
+            p = PoseStamped()
+            p.header.stamp, p.header.frame_id = self.get_clock().now().to_msg(), "map"
+            p.pose.position.x, p.pose.position.y = map(float, self.here[:2])
+            p.pose.orientation.z, p.pose.orientation.w = math.sin(self.here[2] / 2), math.cos(
+                self.here[2] / 2
+            )
+            self.pose.publish(p)
+        m = TwistStamped()
+        m.header.stamp, m.header.frame_id = self.get_clock().now().to_msg(), "base_footprint"
+        m.twist.linear.x, m.twist.linear.y, m.twist.angular.z = map(float, v)
+        self.wheels.publish(m)
+
+
+if __name__ == "__main__":
+    run(Autopilot)

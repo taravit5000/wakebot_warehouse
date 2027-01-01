@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""The referee. It keeps the clock and counts the bumps, and shows both on the wall and in the window.
+
+The referee knows the true positions from Gazebo. The robot does not: do not use the topics that begin with /game in your robot.
+A bump is a real contact between the robot and something solid, measured by contact sensors in the simulation.
+It works with any robot. Give the name of its Gazebo model with -p robot:=NAME.
+Commands on /game/command (std_msgs/String): restart, next, previous, free, view, or the number of a mission.
+For tests: "start 1.5 0.2 90" starts the mission again from another place (x, y in metres, turn in degrees).
+"""
+
+import json
+import math
+import time
+
+from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
+from gz.msgs10.contacts_pb2 import Contacts
+from gz.msgs10.pose_v_pb2 import Pose_V
+from gz.msgs10.stringmsg_pb2 import StringMsg
+from gz.msgs10.vector3d_pb2 import Vector3d
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from sensor_msgs.msg import Image
+from std_msgs.msg import String
+from tf2_msgs.msg import TFMessage
+from vision_msgs.msg import Detection2DArray
+from wakebot_warehouse.board import picture
+from wakebot_warehouse.gazebo import WORLD, Gazebo
+from wakebot_warehouse.layout import DECK
+from wakebot_warehouse.missions import Missions, load
+from wakebot_warehouse.products import at_point, facts
+from wakebot_warehouse.run import run
+
+APART = 0.5  # s without contact before the next contact with the same thing is a new bump
+READ = 0.6  # s, a label counts this long after a camera has read it
+
+
+def yaw_of(q):
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+class MissionNode(Node):
+    def __init__(self):
+        super().__init__("missions")
+        path = self.declare_parameter("scene", "").value
+        self.robot = self.declare_parameter("robot", "wakebot").value
+        scene = load(path)
+        self.game = Missions(scene, free=self.declare_parameter("free", False).value)
+        first = self.declare_parameter("mission", 1).value
+        self.game.restart(first - 1)
+        moving = {m["name"] for m in scene["moving"]} | {c["name"] for c in scene["carts"]}
+        self.names = moving | {self.robot}
+        self.labels, self.touched, self.said, self.last_words = {}, {}, 0, ""
+        self.poses = self.create_publisher(TFMessage, "game/poses", 20)
+        self.state = self.create_publisher(
+            String, "game/state", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        )
+        self.events = self.create_publisher(String, "game/events", 10)
+        self.board = self.create_publisher(Image, "game/board", 2)
+        self.initial = self.create_publisher(PoseWithCovarianceStamped, "initialpose", 1)
+        self.create_subscription(String, "game/command", self.on_command, 10)
+        self.create_subscription(Detection2DArray, "labels", self.on_labels, 10)
+        self.create_timer(0.2, self.tick)
+        self.gz = Gazebo()
+        self.hud = self.gz.node.advertise("/warehouse/hud", StringMsg)
+        self.window = self.gz.node.advertise("/warehouse/view", StringMsg)
+        self.gz.listen(Pose_V, WORLD + "/dynamic_pose/info", self.on_poses)
+        self.gz.listen(Contacts, "/warehouse/bumps", self.on_contacts)
+        self.gz.listen(Vector3d, "/warehouse/click", self.on_click)
+        self.drawn, self.ticks = None, 0
+        self.loose, self.box = {}, None  # where the loose boxes are, and the box you clicked on
+        self.newest = None
+        self.create_timer(0.01, self.work)
+
+    # Gazebo calls this from its own thread: only keep the newest message
+    def on_poses(self, m):
+        self.newest = m
+
+    def on_contacts(self, m):
+        """Two things touch. Remember it when one of them is the robot."""
+        t = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
+        for c in m.contact:
+            a, b = c.collision1.name, c.collision2.name
+            for one, two in ((a, b), (b, a)):
+                if one.startswith(self.robot + "::"):
+                    self.touched[two] = t
+
+    def on_click(self, m):
+        """You clicked in the window. Is there a box?"""
+        b = at_point(self.game.scene["boxes"], self.loose, m.x, m.y, m.z)
+        self.box = b and facts(b, b["id"].lower().replace("-", "_") in self.loose)
+
+    def work(self):
+        m, self.newest = self.newest, None
+        if m is None:
+            return
+        t, P = m.header.stamp.sec + m.header.stamp.nsec * 1e-9, {}
+        out = TFMessage() if self.poses.get_subscription_count() else None
+        for p in m.pose:
+            if p.name in self.names:
+                P[p.name] = (p.position.x, p.position.y, yaw_of(p.orientation))
+                if p.name.startswith("box_"):
+                    self.loose[p.name] = (p.position.x, p.position.y, p.position.z, P[p.name][2])
+                if out:
+                    out.transforms.append(self.transform(p, m.header.stamp))
+        if self.robot not in P:
+            return
+        if out:
+            self.poses.publish(out)
+        self.game.update(
+            t,
+            *P.pop(self.robot),
+            [k for k, when in list(self.touched.items()) if t - when < APART],
+            [k for k, when in self.labels.items() if time.monotonic() - when < READ],
+            {k: v[:2] for k, v in P.items()},
+        )
+        self.talk()
+
+    def transform(self, p, stamp):
+        f = TransformStamped(child_frame_id=p.name)
+        f.header.frame_id, f.header.stamp.sec, f.header.stamp.nanosec = "world", stamp.sec, stamp.nsec
+        v, r, q = f.transform.translation, f.transform.rotation, p.orientation
+        v.x, v.y, v.z = p.position.x, p.position.y, p.position.z
+        r.x, r.y, r.z, r.w = q.x, q.y, q.z, q.w
+        return f
+
+    def on_labels(self, m):
+        self.labels |= {int(d.id): time.monotonic() for d in m.detections}
+
+    def talk(self):
+        while self.game.events:
+            text = self.last_words = self.game.events.pop(0)
+            self.said += 1
+            self.events.publish(String(data=text))
+            self.get_logger().info(text)
+
+    def on_command(self, m):
+        word, g = m.data.strip().lower(), self.game
+        if word == "free":
+            g.free = not g.free
+            g.restart()
+            return
+        if word == "view":
+            self.window.publish(StringMsg(data="next"))
+            return
+        if word.startswith("start "):
+            try:
+                x, y, turn = map(float, word.split()[1:])
+            except ValueError:
+                self.get_logger().warn('Use for example: "start 1.5 0.2 90"')
+                return
+            g.scene["start"], word = [x, y, math.radians(turn)], "restart"
+        target = {"restart": g.index, "next": g.index + 1, "previous": g.index - 1}.get(
+            word, int(word) - 1 if word.isdigit() else None
+        )
+        if target is None:
+            self.get_logger().warn(
+                f"Unknown command '{word}'. Use restart, next, previous, free, view or a number."
+            )
+            return
+        self.back_to_start()
+        g.free = False
+        g.restart(target)
+        self.touched.clear()
+
+    def back_to_start(self):
+        """Puts the robot and everything that was pushed back to its place."""
+        req, d = Pose_V(), self.game.scene
+        things = [(self.robot, d["start"][0], d["start"][1], 0.03, d["start"][2])]
+        for q in d["moving"]:
+            half = q["shape"][1] if q["name"] == "ball" else q["shape"][-1] / 2
+            things.append((q["name"], q["x"], q["y"], q["z"] + half + 0.002, q["yaw"]))
+        for name, x, y, z, yaw in things:
+            p = req.pose.add()
+            p.name = name
+            p.position.x, p.position.y, p.position.z = x, y, z
+            p.orientation.z, p.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+        ok, _ = self.gz.request(WORLD + "/set_pose_vector", req, Pose_V, ms=1000)
+        if not ok:
+            self.get_logger().warn("Could not move the robot back to the start.")
+        here = PoseWithCovarianceStamped()  # tell Nav2 too
+        here.header.frame_id = "map"
+        here.pose.pose.position.x, here.pose.pose.position.y = d["start"][0], d["start"][1]
+        here.pose.pose.orientation.z, here.pose.pose.orientation.w = math.sin(d["start"][2] / 2), math.cos(
+            d["start"][2] / 2
+        )
+        here.pose.covariance[0] = here.pose.covariance[7] = 0.02
+        here.pose.covariance[35] = 0.01
+        self.initial.publish(here)
+
+    def tick(self):
+        r = self.game.report()
+        self.state.publish(String(data=json.dumps(r)))
+        card = self.game.card() | dict(say=self.last_words, said=self.said)
+        if self.box:
+            card["box"] = self.box
+        card["ring"] = self.ring(r["goal"] if r["state"] in ("ready", "running") else None)
+        self.hud.publish(StringMsg(data=json.dumps(card)))
+        x, self.ticks = picture(r), self.ticks + 1
+        if x.tobytes() != self.drawn or self.ticks % 5 == 0:
+            self.drawn = x.tobytes()
+            h, w = x.shape[:2]
+            im = Image(height=h, width=w, encoding="rgb8", step=w * 3, data=self.drawn)
+            im.header.stamp = self.get_clock().now().to_msg()
+            self.board.publish(im)
+
+    def ring(self, goal):
+        """The place for the green ring on the floor: x, y, z, radius. The window draws it, so the cameras of the robot never see it."""
+        if goal in (None, "box", "sort"):
+            return None
+        x, y, w, h = self.game.places[goal]
+        return [
+            x,
+            y,
+            0.008 + (DECK["height"] if goal == self.deck_zone() else 0),
+            min(0.45, max(0.25, min(w, h) / 2)),
+        ]
+
+    def deck_zone(self):
+        return next((z["id"] for z in self.game.scene["zones"] if z["kind"] == "inspection"), None)
+
+
+if __name__ == "__main__":
+    run(MissionNode)

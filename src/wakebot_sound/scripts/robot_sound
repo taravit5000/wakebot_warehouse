@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Plays the sound of the robot live: wheels, motors, knocks, pushing and the floor.
+
+The wheel sound comes from the wheel speeds in /joint_states, so faster wheels sound higher and louder.
+With a scene (scene.json of a map) it also plays what the robot hits and pushes. That part needs the true positions, so it is only for the simulation.
+
+Listens to /sound/command (std_msgs/String): "mute" (on or off), or "volume 0.4"
+A short signal tells that the robot charges (/robot/status) and that a mission is done (/game/state).
+"""
+
+import fcntl
+import json
+import math
+import os
+import shutil
+import subprocess
+import threading
+import time
+import wave
+
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from sensor_msgs.msg import Imu, JointState
+from std_msgs.msg import String
+from tf2_msgs.msg import TFMessage
+
+from wakebot_sound.contacts import Together
+from wakebot_sound.mixer import Mixer, Scene, pcm
+from wakebot_sound.synth import WHEELS
+
+RATE, BLOCK = 48000, 480
+PLAYERS = (
+    [
+        "pacat",
+        "--playback",
+        "--raw",
+        "--format=s16le",
+        f"--rate={RATE}",
+        "--channels=2",
+        "--latency-msec=60",
+        "--client-name=robot",
+    ],
+    ["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(RATE), "-c", "2", "--buffer-time=80000"],
+)
+
+
+def yaw_of(q):
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+class RobotSound(Node):
+    def __init__(self):
+        super().__init__("robot_sound")
+        p = lambda n, v: self.declare_parameter(n, v).value
+        kw = dict(
+            volume=p("volume", 0.6),
+            ambient=p("ambient", 0.25),
+            gear_ratio=p("gear_ratio", 46.85),
+            pinion_teeth=p("pinion_teeth", 12),
+            rollers=p("rollers", 9),
+        )
+        scene, record, self.player = p("scene", ""), p("record", ""), p("player", "auto")
+        self.scene = Scene(scene, p("robot", "wakebot")) if scene else None
+        self.lock = threading.Lock()
+        self.together = Together()
+        self.volume, self.status, self.mission = kw["volume"], "", None
+        self.last = 0.0
+        self.running = True
+        self.live = Mixer(RATE, **kw)
+        self.tape = Mixer(RATE, **kw) if record else None
+        self.mixers = [m for m in (self.live, self.tape) if m]
+        if record:
+            self.file = wave.open(record, "wb")
+            self.file.setnchannels(2)
+            self.file.setsampwidth(2)
+            self.file.setframerate(RATE)
+            self.t0 = self.t1 = None
+        self.create_subscription(JointState, "joint_states", self.on_joints, 50)
+        self.create_subscription(Imu, "imu", self.on_imu, qos_profile_sensor_data)
+        self.create_subscription(String, "sound/command", self.on_command, 10)
+        self.create_subscription(String, "robot/status", self.on_status, 10)
+        keep = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, "game/state", self.on_game, keep)
+        if self.scene:
+            self.create_subscription(TFMessage, "game/poses", self.on_poses, 50)
+        if self.player != "none":
+            threading.Thread(target=self.play, daemon=True).start()
+
+    def on_command(self, m):
+        word, _, number = m.data.strip().lower().partition(" ")
+        if word == "mute":
+            new = 0.0 if self.live.volume else self.volume
+        elif word == "volume" and number.replace(".", "", 1).isdigit():
+            new = self.volume = min(1.0, float(number))
+        else:
+            self.get_logger().warn('Use "mute" or "volume 0.4"')
+            return
+        self.live.volume = new  # the recording goes on
+
+    def signal(self, name):
+        with self.lock:
+            for q in self.mixers:
+                q.play(name)
+
+    def on_status(self, m):
+        if m.data == "charging" != self.status:
+            self.signal("charging")
+        self.status = m.data
+
+    def on_game(self, m):
+        state = json.loads(m.data)["state"]
+        if state == "done" and self.mission == "running":
+            self.signal("done")
+        self.mission = state
+
+    def on_joints(self, m):
+        i = {n: k for k, n in enumerate(m.name)}
+        try:
+            v = [float(m.velocity[i[f"wheel_{w}_joint"]]) for w in WHEELS]
+        except (KeyError, IndexError):
+            return
+        t = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+        with self.lock:
+            if self.tape:
+                self.write(t)
+            for q in self.mixers:
+                q.speeds = v
+            self.last = time.monotonic()
+
+    def write(self, t):
+        """The recording follows the simulation time, so it fits a video of the simulation, also on a slow computer."""
+        if self.t0 is None or t < self.t1 - 1:
+            self.t0 = self.t1 = t
+            self.get_logger().info(f"The recording starts at simulation time {t:.3f} s")
+            return
+        while self.t1 + BLOCK / RATE <= t:
+            self.file.writeframesraw(pcm(self.tape.block(BLOCK)))
+            self.t1 += BLOCK / RATE
+
+    def on_imu(self, m):
+        q = m.orientation
+        with self.lock:
+            for x in self.mixers:
+                x.pitch = math.asin(max(-1.0, min(1.0, 2 * (q.w * q.y - q.z * q.x))))
+
+    def on_poses(self, m):
+        for q in m.transforms:
+            s, p = q.header.stamp, q.transform.translation
+            name = q.child_frame_id.split("::")[-1]
+            all_poses = (
+                self.together.feed(s.sec + s.nanosec * 1e-9, name, (p.x, p.y, yaw_of(q.transform.rotation)))
+                if name in self.scene.names
+                else None
+            )
+            if all_poses:
+                self.react(*self.scene.update(*all_poses))
+
+    def react(self, knocks, steady):
+        with self.lock:
+            for q in self.mixers:
+                q.steady = steady
+                [q.knock(*k) for k in knocks]
+
+    def play(self):
+        cmd = (
+            next((c for c in PLAYERS if shutil.which(c[0])), None)
+            if self.player == "auto"
+            else ["sh", "-c", self.player]
+        )
+        if not cmd:
+            self.get_logger().warn(
+                "No sound player found. Install one with:  sudo apt install pulseaudio-utils alsa-utils"
+            )
+            return
+        f = None
+        while self.running:
+            try:
+                f = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    env={k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"},
+                )  # the player belongs to the computer, not to ROS
+                fcntl.fcntl(f.stdin, 1031, 8192)  # a small pipe, so the sound is not late
+                while self.running:
+                    with self.lock:
+                        if time.monotonic() - self.last > 0.3:
+                            self.live.speeds, self.live.steady = [0.0] * 4, {}  # paused or stopped
+                        x = pcm(self.live.block(BLOCK))
+                    f.stdin.write(x)
+                    f.stdin.flush()
+            except (BrokenPipeError, OSError):
+                try:
+                    f and f.stdin.close()
+                except OSError:
+                    pass
+                self.get_logger().warn(
+                    "The sound player stopped. Trying again in 5 s. Check that this computer can play sound.",
+                    once=True,
+                )
+                time.sleep(5)
+
+    def close(self):
+        self.running = False
+        if self.tape:
+            self.file.close()
+
+
+def main():
+    rclpy.init()
+    node = RobotSound()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.close()
+
+
+if __name__ == "__main__":
+    main()
