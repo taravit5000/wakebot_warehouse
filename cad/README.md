@@ -34,14 +34,16 @@ Wakebot is a small indoor robot base with four Mecanum wheels, a lidar, two came
 | Moving camera | turns 90 degrees to each side, tilts from 30 degrees down to 60 degrees up |
 | Battery | lithium, 11.1 V, 5000 mAh |
 
-For your own code: wheel radius `0.04` m, half wheelbase + half track `0.23` m.
+The wheel speeds for a given robot speed, with $r = 0.04$ m and $k = l_x + l_y = 0.23$ m:
 
+```math
+\omega_{fl} = \frac{v_x - v_y - k\,\omega_z}{r} \qquad
+\omega_{fr} = \frac{v_x + v_y + k\,\omega_z}{r} \qquad
+\omega_{rl} = \frac{v_x + v_y - k\,\omega_z}{r} \qquad
+\omega_{rr} = \frac{v_x - v_y + k\,\omega_z}{r}
 ```
-front left   = (vx - vy - 0.23 * wz) / 0.04        rad/s
-front right  = (vx + vy + 0.23 * wz) / 0.04
-rear left    = (vx + vy - 0.23 * wz) / 0.04
-rear right   = (vx - vy + 0.23 * wz) / 0.04
-```
+
+[docs/mecanum.md](../docs/mecanum.md) has all the equations and explains them.
 
 ## What is inside
 
@@ -49,7 +51,7 @@ rear right   = (vx - vy + 0.23 * wz) / 0.04
 
 Aluminium frame with four corner blocks, one deck plate that carries the electronics, two bent trays with two motors each, and a tub for the battery. 21 kinds of parts are made (laser, bending, turning, milling), the rest you can buy.
 
-**Motors.** The model shows the room that a 25 mm gear motor with encoder and a 4 mm shaft needs. Which gear you take decides the speed:
+The model shows the room that a 25 mm gear motor with encoder and a 4 mm shaft needs. How fast the robot is depends on the gear you choose:
 
 | Wheel speed under load | Robot speed |
 |---|---|
@@ -63,6 +65,6 @@ Faster gears have less force. Calculate both before you buy.
 
 Nobody has built this robot yet. The model was checked in the computer only: no part cuts into another one, and the strength of the main parts is estimated. Bought parts are drawn in a simple way, with the sizes of typical products, so measure yours first. The names of companies and products belong to their owners.
 
-**Let someone qualified check the design, the wiring and the battery before you make or switch on anything.** A lithium battery can burn, and a 7 kg robot can hurt fingers and feet.
+Let someone qualified check the design, the wiring and the battery before you make or switch on anything. A lithium battery can burn, and a 7 kg robot can hurt fingers and feet.
 
-Did you build one? Please show it to us: open an issue with a picture.
+If you do build one, please open an issue with a picture. I'd love to see it.

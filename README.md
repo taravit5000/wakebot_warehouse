@@ -1,74 +1,57 @@
-<div align="center">
-
-<img src="docs/media/banner.jpg" alt="Wakebot Warehouse: a warehouse for ROS 2 and Gazebo. You write the brain of the robot." width="100%">
+<img src="docs/media/banner.jpg" alt="The robot in the warehouse" width="100%">
 
 # Wakebot Warehouse
 
-[![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-22314E?style=flat-square&logo=ros&logoColor=white)](https://docs.ros.org/en/jazzy/)
-[![Gazebo Harmonic](https://img.shields.io/badge/Gazebo-Harmonic-F58113?style=flat-square)](https://gazebosim.org/docs/harmonic/)
-[![Ubuntu 22.04 and 24.04](https://img.shields.io/badge/Ubuntu-22.04_|_24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white)](#which-computer)
-[![Nav2 and SLAM](https://img.shields.io/badge/Nav2_%2B_SLAM-included-2F6DB5?style=flat-square)](#use-it-your-way)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-4C7A4C?style=flat-square)](LICENSE)
+[![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-22314E?logo=ros&logoColor=white)](https://docs.ros.org/en/jazzy/)
+[![Gazebo Harmonic](https://img.shields.io/badge/Gazebo-Harmonic-F58113)](https://gazebosim.org/docs/harmonic/)
+[![tests](https://github.com/taravit5000/wakebot_warehouse/actions/workflows/test.yml/badge.svg)](https://github.com/taravit5000/wakebot_warehouse/actions/workflows/test.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-4C7A4C)](LICENSE)
 
-**Learn robotics with a robot that does nothing, until your code tells it what to do.**
+A warehouse for Gazebo and a Mecanum wheel robot to drive around in it. I made it for learning ROS 2.
 
-[Quick start](#quick-start) · [Lessons](#learn-by-writing-the-missing-lines) · [Robot and CAD](#the-robot-with-cad-files) · [Warehouses](#three-warehouses) · [How it works](#how-it-works) · [Docs](#documentation) · [Contribute](#contribute)
+<img src="docs/media/obstacles.gif" alt="The robot drives around two boxes, with its camera picture and lidar points next to it" width="100%">
 
-</div>
+That's lesson 3 when it's finished: the robot uses its lidar to get around the boxes. On the right you see its front camera and the lidar scan.
 
-<br>
+I wanted to learn ROS 2 on something more advanced than a TurtleBot, so this robot can also drive sideways, and it has a lidar, a depth camera and a second camera that pans and tilts. The warehouse has shelves, pallets, lines on the floor and boxes with AprilTag labels.
 
-<img src="docs/media/obstacles.gif" alt="The robot drives around two boxes. At the right: the picture of its camera, and the points that its lidar measures" width="100%">
+When you start it, the robot just stands there. You get a normal Gazebo window and the usual topics, and the node that drives the robot is yours to write. If you'd like some guidance, there are six lessons. Nav2 and SLAM Toolbox are set up too.
 
-<p align="center"><sub>The finished program of lesson 3, running in the simulation. Left: the warehouse. Right: what the robot sees with its camera and its lidar.</sub></p>
+## Install
 
-## What is this?
-
-A complete warehouse in Gazebo, and a robot with four Mecanum wheels, a lidar, a depth camera and a moving camera. It starts like the TurtleBot simulation: one command, a normal Gazebo window, and the usual ROS 2 topics.
-
-- **No hardware, no password, no broken system.** ROS 2 Jazzy and Gazebo install into one folder. It also runs next to the ROS 2 Humble that you already have.
-- **You write the brain.** Six lessons, from your first publisher to a robot that does a whole job alone. The important lines are missing, and there are hints, but no finished answers.
-- **Real tools.** Nav2, SLAM Toolbox, ros2_control, RViz and OpenCV. What you learn here works on other robots too.
-- **A real robot design.** All sizes, and [CAD files to download](cad): STEP, STL, a drawing and a parts list.
-- **Checked, not only pretty.** Wheels, lidar, cameras and contacts are [compared with the truth](#can-i-trust-it).
-- **Your own warehouse from one text file.** Aisles, light, boxes, carts, ramps: change a number, build, drive.
-
-## Quick start
-
-You need Linux (64 bit) and about 8 GB of free disk. A graphics card helps, but it is not necessary.
+You need 64-bit Linux and about 8 GB of disk space.
 
 ```bash
 git clone https://github.com/taravit5000/wakebot_warehouse.git
 cd wakebot_warehouse
-source setup.bash                 # gets ROS 2 Jazzy and Gazebo, only the first time (1.3 GB)
+source setup.bash
 colcon build
 source install/setup.bash
 ros2 launch wakebot_warehouse easy.launch.py
 ```
 
-If `setup.bash` asks for Pixi, a small program for downloads, copy the line that it shows you, and try again. Do you have your own ROS 2 Jazzy on Ubuntu 24.04? [Use that instead](docs/reference.md#with-your-installed-ros-2-jazzy).
+`setup.bash` downloads ROS 2 Jazzy and Gazebo into the project folder, about 1.3 GB the first time. It uses [Pixi](https://pixi.sh) for that. If you don't have Pixi, it prints the line that installs it. Your own ROS stays as it is, so this also works on a PC with Ubuntu 22.04 and Humble.
 
-Now drive the robot from a second terminal:
+Already have Jazzy on Ubuntu 24.04? Then skip `setup.bash` and [build it with that](docs/reference.md#with-your-installed-ros-2-jazzy).
+
+To drive around with the keyboard, open a second terminal in the same folder:
 
 ```bash
 source install/setup.bash
 ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
 
-Hold **i** to drive, **j** and **l** to turn, **Shift + J** and **Shift + L** to slide sideways.
+`i` is forward, `j` and `l` turn. Hold Shift and press `J` or `L` to slide sideways.
 
-<details>
-<summary><b>What you should see</b></summary>
-<br>
+It should look like this:
 
-![The normal Gazebo window with the warehouse, the robot and the picture of its camera](docs/media/window.jpg)
+![Gazebo with the warehouse, the robot and its camera picture](docs/media/window.jpg)
 
-Something else? [Troubleshooting](docs/troubleshooting.md) has the answers that we know.
-</details>
+If it doesn't, have a look at [troubleshooting](docs/troubleshooting.md).
 
-## Learn by writing the missing lines
+## Lessons
 
-The package [`src/my_robot`](src/my_robot) belongs to you. Every lesson is a real ROS 2 program with a few gaps:
+They are in [`src/my_robot`](src/my_robot). Each one is a small ROS 2 node that already runs, but the interesting part is missing:
 
 ```python
 def decide(self, points, free):
@@ -77,202 +60,142 @@ def decide(self, points, free):
     # Choose a side, slide there, and drive slowly forward until the way is free again.
 ```
 
-| | Lesson | You learn | The robot |
-|:-:|---|---|---|
-| 1 | [A publisher](docs/lessons.md#lesson-1-a-publisher) | node, topic, message, timer | drives to RECEIVING |
-| 2 | [A subscriber](docs/lessons.md#lesson-2-a-subscriber) | callback, odometry, P controller | stops within 3 cm |
-| 3 | [The lidar](docs/lessons.md#lesson-3-the-lidar) | 360 distances, geometry, decisions | drives around boxes |
-| 4 | [The camera](docs/lessons.md#lesson-4-the-camera) | OpenCV, PD controller | follows the blue line |
-| 5 | [Service, parameter, launch file](docs/lessons.md#lesson-5-a-service-a-parameter-and-a-launch-file) | how big ROS 2 systems are built | waits for your order |
-| 6 | [A state machine](docs/lessons.md#lesson-6-a-state-machine) | states and rules | does a whole job alone |
+1. [Publisher](docs/lessons.md#lesson-1-a-publisher): drive to the receiving area
+2. [Subscriber](docs/lessons.md#lesson-2-a-subscriber): read the odometry and stop within 3 cm of a point
+3. [Lidar](docs/lessons.md#lesson-3-the-lidar): get around boxes
+4. [Camera](docs/lessons.md#lesson-4-the-camera): follow the blue line with OpenCV and a PD controller
+5. [Service, parameter and launch file](docs/lessons.md#lesson-5-a-service-a-parameter-and-a-launch-file): make the robot wait for an order
+6. [State machine](docs/lessons.md#lesson-6-a-state-machine): use all of it to do one complete job
 
-Never used ROS 2? Begin with [your first hour](docs/first-steps.md).
+There are hints, but the solutions are not in the repo. If ROS 2 is completely new to you, do [this page](docs/first-steps.md) first. It takes about an hour.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/media/line.gif" alt="The robot follows the blue line with its camera"></td>
-<td width="50%"><img src="docs/media/sensors.png" alt="Front camera, depth, lidar and box labels, as the robot sees them"></td>
-</tr>
-<tr>
-<td align="center"><sub>Lesson 4: camera, OpenCV and a PD controller</sub></td>
-<td align="center"><sub>Real sensor data from the simulation: colour, depth, lidar, box labels</sub></td>
-</tr>
-</table>
+<img src="docs/media/line.gif" alt="The robot follows the blue line" width="49%"> <img src="docs/media/sensors.png" alt="Front camera, depth picture, lidar and box labels" width="49%">
 
-## The robot, with CAD files
+Lesson 4 on the left. On the right, what the sensors send: colour, depth, lidar and the box labels.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/media/robot.jpg" alt="The robot: four Mecanum wheels, lidar, two cameras, screen, emergency stop"></td>
-<td width="50%"><img src="docs/media/robot_exploded.png" alt="All main parts of the robot, pulled apart"></td>
-</tr>
-</table>
+## The robot
 
-| | | | |
-|---|---|---|---|
-| **Size** | 388 x 376 x 177 mm | **Lidar** | 360 degrees, 12 m |
-| **Mass** | 7.1 kg, with battery | **Front camera** | colour and depth |
-| **Wheels** | 4 Mecanum wheels, 80 mm | **Moving camera** | turns 90 degrees, tilts from -30 to 60 |
-| **Wheelbase, track** | 200 mm, 260 mm | **Other sensors** | IMU, wheel encoders |
-| **Top speed** | 2.1 m/s in simulation | **Screen** | 7 inch, shows what the robot does |
+<img src="docs/media/robot.jpg" alt="The robot" width="49%"> <img src="docs/media/robot_exploded.png" alt="The main parts of the robot, pulled apart" width="49%">
 
-A Mecanum wheel has rollers at 45 degrees. So the robot can drive sideways and diagonally, and turn at the same time, without steering.
+It is 388 x 376 x 177 mm, weighs 7.1 kg with the battery, and does 2.1 m/s in the simulation. On board:
 
-**[Open the CAD folder](cad)**: the whole robot as STEP, a 3D view that you can turn with the mouse, single parts, cut files for the laser, a parts list, and this drawing:
+- four 80 mm Mecanum wheels with encoders
+- a 360 degree lidar with 12 m range
+- a front camera with colour and depth
+- a camera on a pan and tilt mount
+- an IMU
+- a 7 inch screen that shows what the robot is doing
 
-<details>
-<summary><b>Drawing with all main dimensions</b></summary>
-<br>
+![Drawing of the robot with dimensions in mm](docs/media/robot_drawing.png)
 
-![Top, side and front view with dimensions in mm](docs/media/robot_drawing.png)
-</details>
+The CAD files are in [`cad`](cad). You'll find the whole robot as STEP and STL, the single parts, DXF files for laser cutting and a parts list. GitHub can show [the STL](cad/wakebot.stl) in 3D in your browser.
 
-The robot has not been built yet. Read [what to check first](cad/README.md#before-you-build-it).
+Nobody has built this robot yet, it only exists in CAD and in Gazebo. If you want to be the first, read [the notes about building it](cad/README.md#before-you-build-it) and have someone qualified check the design, the wiring and the battery.
 
-## Three warehouses
+### The Mecanum equations
 
-| Easy | Medium | Hard |
-|:-:|:-:|:-:|
-| ![easy](docs/media/easy_small.jpg) | ![medium](docs/media/medium_small.jpg) | ![hard](docs/media/hard_small.jpg) |
-| **Follow the line.** 2 aisles, a clear blue line, a testing area with loose boxes | **Choose the route.** 4 aisles, one of them closed, two carts on the road, a ramp | **Night shift.** 6 long aisles in the dark, a worn line, more carts |
-| Control, vision, lidar | Mapping, Nav2, planning | Sensor fusion, planning many stops |
-| `easy.launch.py` | `medium.launch.py` | `hard.launch.py` |
+The rollers sit at 45°, and that is why the robot can move in any direction without steering. To get the four wheel speeds from the speed of the robot:
 
-Every box has a size on the 600 x 400 mm grid of real transport boxes, a mass, and an AprilTag label that a camera can read. [More about the boxes](docs/boxes.md)
-
-## Use it your way
-
-Add one of these to the launch command, for example `ros2 launch wakebot_warehouse medium.launch.py nav:=true`
-
-| Option | What happens |
-|---|---|
-| `nav:=true` | Nav2 and RViz open. Click *Nav2 Goal*, then a place on the map, and the robot goes there |
-| `slam:=true` | You make the map yourself: drive around, and it grows in RViz |
-| `rviz:=true` | See what the lidar and the cameras see |
-| `game:=true` | Missions and a clock, to test your code. With `keys:=code`, only your program can drive. [More](docs/reference.md#the-game) |
-| `map:=my_warehouse` | [Your own warehouse](docs/make-a-map.md), made from one text file (with `warehouse.launch.py`) |
-| `spawn_robot:=false` | [Bring your own robot](docs/own-robot.md) |
-
-## How it works
-
-Your program reads topics and sends one: `/cmd_vel`. It does not know that the world is simulated. That is why the same ideas work on a real robot.
-
-```mermaid
-flowchart LR
-    subgraph brain["The brain: choose one"]
-        you["<b>Your code</b><br>src/my_robot"]
-        nav["Nav2"]
-        key["teleop_twist_keyboard"]
-    end
-    subgraph robot["The robot: wakebot_description"]
-        drive["drive<br>limits and smooths"]
-        control["ros2_control<br>Mecanum controller"]
-    end
-    subgraph world["The world: wakebot_warehouse"]
-        gz["Gazebo<br>physics, 500 steps per second"]
-        sensors["lidar, cameras, IMU<br>with noise"]
-    end
-    you -- "/cmd_vel" --> drive
-    nav -- "/cmd_vel" --> drive
-    key -- "/cmd_vel" --> drive
-    drive --> control -- "4 wheel speeds" --> gz --> sensors
-    sensors -- "/scan  /camera/image  /imu" --> brain
-    control -- "/odom  /tf" --> brain
+```math
+\begin{bmatrix} \omega_{fl} \\ \omega_{fr} \\ \omega_{rl} \\ \omega_{rr} \end{bmatrix}
+= \frac{1}{r}
+\begin{bmatrix} 1 & -1 & -(l_x + l_y) \\ 1 & 1 & (l_x + l_y) \\ 1 & 1 & -(l_x + l_y) \\ 1 & -1 & (l_x + l_y) \end{bmatrix}
+\begin{bmatrix} v_x \\ v_y \\ \omega_z \end{bmatrix}
 ```
+
+And back, from the wheel speeds to the speed of the robot:
+
+```math
+v_x = \frac{r}{4}\,(\omega_{fl} + \omega_{fr} + \omega_{rl} + \omega_{rr})
+```
+
+```math
+v_y = \frac{r}{4}\,(-\omega_{fl} + \omega_{fr} + \omega_{rl} - \omega_{rr})
+```
+
+```math
+\omega_z = \frac{r}{4\,(l_x + l_y)}\,(-\omega_{fl} + \omega_{fr} - \omega_{rl} + \omega_{rr})
+```
+
+$v_x$ is forward, $v_y$ is to the left and $\omega_z$ is turning to the left. The wheels are front left, front right, rear left and rear right. On this robot $r = 0.04$ m, $l_x = 0.10$ m and $l_y = 0.13$ m. Where the equations come from, odometry and the speed limit are in [docs/mecanum.md](docs/mecanum.md).
+
+## Warehouses
+
+| `easy.launch.py` | `medium.launch.py` | `hard.launch.py` |
+|---|---|---|
+| ![easy](docs/media/easy_small.jpg) | ![medium](docs/media/medium_small.jpg) | ![hard](docs/media/hard_small.jpg) |
+| 2 aisles, a clear blue line, loose boxes in the testing area | 4 aisles, one is closed. Two moving carts and a ramp | 6 long aisles at night, a worn line, more carts |
+
+Each warehouse is built from one YAML file, so you can [make your own](docs/make-a-map.md).
+
+A few things you can add to the launch command:
+
+```bash
+ros2 launch wakebot_warehouse medium.launch.py nav:=true            # Nav2 and RViz, click on the map to send the robot
+ros2 launch wakebot_warehouse medium.launch.py slam:=true           # make the map yourself while you drive
+ros2 launch wakebot_warehouse easy.launch.py rviz:=true             # see the lidar and the cameras in RViz
+ros2 launch wakebot_warehouse easy.launch.py game:=true             # missions with a clock
+ros2 launch wakebot_warehouse easy.launch.py spawn_robot:=false     # without the robot, if you have your own
+```
+
+All other options are in the [reference](docs/reference.md). To use a different robot, see [own-robot.md](docs/own-robot.md).
+
+## Topics
 
 | Topic | Type | |
 |---|---|---|
-| `/cmd_vel` | `geometry_msgs/TwistStamped` or `Twist` | send: forward, sideways, turn (up to 2.1 m/s) |
-| `/scan` | `sensor_msgs/LaserScan` | lidar, all around, 10 times per second |
-| `/odom`, `/tf` | `nav_msgs/Odometry` | how far the wheels have turned |
-| `/camera/image`, `/camera/depth_image`, `/camera/points` | `sensor_msgs` | front camera with depth |
-| `/ptz_camera/image` | `sensor_msgs/Image` | the moving camera. Turn it with `/pan_tilt_controller/commands` |
-| `/imu` | `sensor_msgs/Imu` | motion sensor |
+| `/cmd_vel` | `geometry_msgs/TwistStamped` or `Twist` | speed forward, sideways and turning |
+| `/scan` | `sensor_msgs/LaserScan` | lidar, 10 Hz |
+| `/odom`, `/tf` | `nav_msgs/Odometry` | wheel odometry |
+| `/camera/image`, `/camera/depth_image`, `/camera/points` | `sensor_msgs` | front camera |
+| `/ptz_camera/image` | `sensor_msgs/Image` | pan and tilt camera, moved with `/pan_tilt_controller/commands` |
+| `/imu` | `sensor_msgs/Imu` | IMU |
 
-<details>
-<summary><b>What is in the repository</b></summary>
-<br>
+```mermaid
+flowchart LR
+    you["your node"]
+    nav["Nav2"]
+    key["teleop_twist_keyboard"]
+    drive["drive<br>speed limits"]
+    control["ros2_control<br>mecanum_drive_controller"]
+    gz["Gazebo"]
+    sensors["lidar, cameras, IMU"]
+    you -- "/cmd_vel" --> drive
+    nav -- "/cmd_vel" --> drive
+    key -- "/cmd_vel" --> drive
+    drive --> control -- "wheel speeds" --> gz --> sensors
+    sensors -- "/scan, /camera/image, /imu" --> you
+    control -- "/odom, /tf" --> you
+```
 
-| Folder | |
-|---|---|
-| `src/my_robot` | yours: the six lessons |
-| `src/wakebot_description` | the robot: model, sensors, motors |
-| `src/wakebot_warehouse` | the warehouses, and the program that builds them from `maps/*.yaml` |
-| `src/wakebot_screen` | the live screen of the robot |
-| `src/wakebot_sound` | the sound of the Mecanum wheels, calculated while it drives |
-| `src/wakebot_window` | the window of the game |
-| `cad` | the robot as CAD files, drawing, parts list |
-| `docs` | all guides |
-</details>
+## How close is it to a real robot?
 
-## Can I trust it?
+`ros2 run wakebot_warehouse verify` drives the robot around and compares it with the true position from Gazebo. In the last run the wheel odometry was 0.3 to 0.6 % off, the position from the lidar was 1.9 cm off (3.9 cm in the worst place), and the camera read 33 box labels without a mistake.
 
-A simulation is only useful when you know what it leaves out. `ros2 run wakebot_warehouse verify` compares the robot with the true positions in Gazebo. The last result:
+The wheels, the sensors and the floor are still simplified. [how-it-works.md](docs/how-it-works.md) says where.
 
-| Check | Result |
-|---|---|
-| Wheel odometry: forward, sideways, turning, diagonal | 0.3 to 0.6 % wrong |
-| Speed compared with the command | 100 % |
-| Position from the lidar, at 7 places | 1.9 cm wrong, worst 3.9 cm |
-| Box labels read by the camera | 33 read, 0 wrong |
+## Speed
 
-What is simplified, and what is missing, stands in [What is real, and what is not](docs/how-it-works.md). Please read it before you trust a result.
+8 GB of memory and OpenGL 3.3 are enough to run it, but a graphics card makes a big difference. Without one, on 2 CPU cores and with the window closed, the easy warehouse runs at 58 % of real time with low graphics and 12 % with high graphics. There are no numbers from a PC with a graphics card yet. If you have one, please run `ros2 run wakebot_warehouse benchmark` (3 minutes) and post the result in an issue.
 
-## Which computer?
+## Still to do
 
-| | Minimum | Good |
-|---|---|---|
-| System | Linux, 64 bit, for example Ubuntu 22.04 or 24.04. WSL 2 on Windows is not tested yet | the same |
-| Memory | 8 GB | 16 GB |
-| Graphics | OpenGL 3.3 | NVIDIA, 4 GB or more |
-| Disk | 8 GB free | 8 GB free |
+- a robot arm with MoveIt 2, to take boxes from the shelves
+- lessons for SLAM and Nav2
+- the lessons in C++
+- translations of the first steps
+- building the real robot
 
-Without a real graphics card it starts with simple graphics by itself. On laptops with two graphics cards it takes the NVIDIA one.
+If you want to work on one of these, open an issue so that two people don't do the same thing.
 
-<details>
-<summary><b>How fast is it?</b></summary>
-<br>
+## Contributing
 
-Measured on a computer with two processor cores and **no graphics card**, without the window, while the robot drives by itself. 100 % is real time:
+Bug reports, maps, lessons and translations are all welcome, [here is how](CONTRIBUTING.md). If something confused you in the first ten minutes, please write an issue about that too. And if you like the project, a star helps other people to find it.
 
-| | low | balanced | high |
-|---|---|---|---|
-| easy | 58 % | 19 % | 12 % |
-| medium | 52 % | 19 % | 10 % |
-| hard | 43 % | 15 % | 9 % |
+## Who made this
 
-We have no result with a graphics card yet, so the numbers for memory and graphics above are estimates. `ros2 run wakebot_warehouse benchmark` measures your computer in 3 minutes. Please [share the result](CONTRIBUTING.md): it helps others to choose.
-</details>
+[Taravit](https://github.com/taravit5000), together with [Claude](https://claude.ai), the AI assistant from Anthropic. Claude worked on the code, the CAD model, the tests and the documentation.
 
-## Documentation
+## License
 
-| Start | Build | Look up |
-|---|---|---|
-| [Your first hour with ROS 2](docs/first-steps.md) | [Make your own warehouse](docs/make-a-map.md) | [Topics, options, files](docs/reference.md) |
-| [Six lessons](docs/lessons.md) | [Bring your own robot](docs/own-robot.md) | [Troubleshooting](docs/troubleshooting.md) |
-| [What is real, and what is not](docs/how-it-works.md) | [CAD files and sizes of the robot](cad/README.md) | [What changed](CHANGELOG.md) |
-
-## Ideas for the next versions
-
-- [ ] A robot arm with MoveIt 2 that takes boxes from the shelves
-- [ ] Lessons for SLAM and Nav2
-- [ ] The lessons in C++
-- [ ] Somebody builds the real robot
-- [ ] Results from many different computers
-- [ ] The first steps in more languages
-
-Do you want to build one of them? Open an issue, and we plan it together.
-
-## Contribute
-
-You don't need to be an expert. Tell us where you got stuck in the first ten minutes, share a warehouse, or translate a page: [how to contribute](CONTRIBUTING.md).
-
-If this project helps you to learn, **give it a star**. Then other learners find it too.
-
-## License and thanks
-
-The code, the 3D models, the pictures and the sounds were made for this project. They are free to use, also in your own products, under [Apache 2.0](LICENSE). To use it in a paper or a course, see [CITATION.cff](CITATION.cff).
-
-It stands on the work of [ROS 2](https://www.ros.org), [Gazebo](https://gazebosim.org), [Nav2](https://nav2.org), [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox), [RoboStack](https://robostack.github.io), [OpenCV](https://opencv.org) and the [Inter](https://github.com/rsms/inter) font. [All credits](docs/credits.md)
-
-<sub>This is a simulation for learning. Before you use code or parts from here on a real robot, have someone qualified check it.</sub>
+[Apache 2.0](LICENSE) for the code, the models, the pictures and the sounds. Everything this project builds on is listed in the [credits](docs/credits.md). If you need to cite it, use [CITATION.cff](CITATION.cff).

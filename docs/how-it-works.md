@@ -1,6 +1,6 @@
 # What is real, and what is not?
 
-A simulation is only useful when you know what it leaves out. So here is the honest list.
+This table shows which parts are simulated with physics, which are measured by the robot, and which are simplified or missing.
 
 | Part | How it works here | Kind |
 |---|---|---|

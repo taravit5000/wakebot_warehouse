@@ -1,30 +1,27 @@
 # Contributing
 
-Thank you for helping! You don't need to be an expert. Questions and ideas are welcome too: open an issue.
+Thanks for having a look! You don't have to be an expert, and questions are fine too. Just open an issue.
 
-## Good first contributions
+## Things that would help
 
-- **Share a warehouse.** One small yaml file ([how](docs/make-a-map.md)). Add a picture and one sentence: what does it teach?
-- **Add a mission** to one of the maps.
-- **Add a lesson** in `src/my_robot` and [lessons.md](docs/lessons.md): one file, one idea, and a gap for the learner. No finished answers, please.
-- **Tell us where you got stuck** in the first 10 minutes. This helps more than you think.
-- **Share your benchmark.** `ros2 run wakebot_warehouse benchmark`, then paste `~/.wakebot/benchmark.md` into an issue.
-- **Try it on your system** and tell us: Ubuntu 24.04 with your own ROS 2 Jazzy ([how](docs/reference.md#with-your-installed-ros-2-jazzy)), another Linux, or WSL 2 on Windows.
-- **Translate** the first steps.
+- A new warehouse. It's one small yaml file ([how to make one](docs/make-a-map.md)). Add a picture and say what it is good for.
+- A mission for one of the maps.
+- A new lesson in `src/my_robot` and [lessons.md](docs/lessons.md). Keep it to one file and one idea, with a gap for the learner, and please leave the finished answer out.
+- Benchmark results. Run `ros2 run wakebot_warehouse benchmark` and paste `~/.wakebot/benchmark.md` into an issue.
+- Trying it on a system we don't have: your own ROS 2 Jazzy on Ubuntu 24.04 ([how](docs/reference.md#with-your-installed-ros-2-jazzy)), another Linux, or WSL 2.
+- A translation of the first steps.
+- Telling us where you got stuck at the beginning. We can't see that ourselves any more.
 
-## How
+## Pull requests
 
-1. Fork the repository and make a branch.
-2. Change something, then `colcon build` and `colcon test`. Did you touch wheels, sensors or the referee? Then also `ros2 run wakebot_warehouse verify`. Did you change how the robot drives by itself? Then first try 50 tours in the [flat world](docs/how-it-works.md#the-robot-that-plays-by-itself).
-3. Open a pull request. Say what you changed and why. A picture helps.
+Fork the repository, make a branch and change what you want. Then run `colcon build` and `colcon test`.
 
-## What fits, and what doesn't
+If you changed the wheels, the sensors or the referee, also run `ros2 run wakebot_warehouse verify`. If you changed how the robot drives by itself, try 50 tours in the [flat world](docs/how-it-works.md#the-robot-that-plays-by-itself) first.
 
-Wakebot Warehouse should stay easy for someone who started with ROS 2 last week. So we ask for every new thing:
+In the pull request, say what you changed and why. A picture helps.
 
-- Does it help someone learn robotics?
-- Can a beginner ignore it?
-- Does it keep the installation as easy as now?
-- Does it work with the normal ROS 2 commands? We don't invent our own.
+## Before you add something big
 
-Use simple words in texts and messages: most users don't speak English as their first language. Only add models, pictures and sounds that you made yourself, or that have a free license (write it in [credits](docs/credits.md)).
+This project should stay easy for somebody who started with ROS 2 last week. A new feature should be something a beginner can ignore, it shouldn't make the installation harder, and it should work with the normal ROS 2 commands.
+
+Please use simple words in texts and messages, because many users don't speak English as their first language. Only add models, pictures and sounds that you made yourself or that have a free license, and write the license in the [credits](docs/credits.md).

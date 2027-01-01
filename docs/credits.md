@@ -1,5 +1,7 @@
 # Credits
 
+Made by [Taravit](https://github.com/taravit5000) together with [Claude](https://claude.ai), the AI assistant from Anthropic. Claude worked on the code, the CAD model, the tests and the documentation.
+
 | | License |
 |---|---|
 | Code, robot, CAD files, warehouses, textures, signs and sounds: made for this project. Bought parts, such as the motors, the lidar and the computer, are drawn in a simple way with their usual sizes | Apache 2.0 |

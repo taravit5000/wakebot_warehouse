@@ -121,6 +121,14 @@ Each built map has `scene.json`: all zones, stops, lines, boxes and obstacles as
 
 The physics is the same in all three: 500 steps per second in the warehouse.
 
+This is how fast it runs on a computer with two processor cores and no graphics card, without the window, while the robot drives by itself. 100 % is real time. We have no numbers from a graphics card yet.
+
+| | low | balanced | high |
+|---|---|---|---|
+| easy | 58 % | 19 % | 12 % |
+| medium | 52 % | 19 % | 10 % |
+| hard | 43 % | 15 % | 9 % |
+
 ## With your installed ROS 2 Jazzy
 
 On Ubuntu 24.04 with [ROS 2 Jazzy](https://docs.ros.org/en/jazzy/Installation.html) this is a workspace like every other. Don't use `setup.bash` from this folder. Type this instead:
@@ -137,4 +145,4 @@ ros2 launch wakebot_warehouse easy.launch.py
 
 Or put this folder into the `src` folder of the workspace that you already have, for example `~/ros2_ws/src`.
 
-Update your system first: the Python part of Gazebo came into the ROS packages in September 2026. We have not tested this way yet. Does it work for you, or not? [Tell us](../CONTRIBUTING.md).
+Update your system first, because the Python part of Gazebo only came into the ROS packages in September 2026. GitHub builds the project this way and runs the tests after every change, but without the Gazebo window. If you use it like this on a real PC, [tell us how it went](../CONTRIBUTING.md).

@@ -1,6 +1,6 @@
-# Six lessons: write the brain of the robot
+# Six lessons
 
-The warehouse and the robot are ready. The brain is missing. You write it, in Python, in the package `src/my_robot`. It is yours: change what you like.
+The warehouse and the robot work, but nothing drives the robot yet. You write that part in Python, in the package `src/my_robot`. Change whatever you like in there.
 
 In every lesson file, look for `YOUR CODE`. There are three or four such places, often only one line each. Everything else is already there, so that you can read how a whole program looks.
 
