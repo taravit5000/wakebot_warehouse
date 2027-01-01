@@ -25,8 +25,7 @@ v_{ix} = v_x - \omega_z\, y_i \qquad v_{iy} = v_y + \omega_z\, x_i
 The wheel touches the floor with a roller that sits at 45°. The roller can roll freely in one direction, so nothing holds the wheel there. Along the axis of the roller it can't slide. If $s_i$ is $+1$ or $-1$, depending on which way the rollers lean, this gives
 
 ```math
-\begin{bmatrix} 1 & s_i \end{bmatrix}
-\begin{bmatrix} v_{ix} - r\,\omega_i \\ v_{iy} \end{bmatrix} = 0
+(v_{ix} - r\,\omega_i) + s_i\, v_{iy} = 0
 \quad\Rightarrow\quad
 \omega_i = \frac{v_{ix} + s_i\, v_{iy}}{r}
 ```
@@ -36,6 +35,17 @@ The front left and rear right wheels have $s_i = -1$, the other two have $s_i = 
 ## From robot speed to wheel speeds
 
 Put the four wheel positions $(\pm l_x, \pm l_y)$ into that equation, and you get the inverse kinematics:
+
+```math
+\begin{aligned}
+\omega_{fl} &= \frac{1}{r}\,(v_x - v_y - k\,\omega_z) \\
+\omega_{fr} &= \frac{1}{r}\,(v_x + v_y + k\,\omega_z) \\
+\omega_{rl} &= \frac{1}{r}\,(v_x + v_y - k\,\omega_z) \\
+\omega_{rr} &= \frac{1}{r}\,(v_x - v_y + k\,\omega_z)
+\end{aligned}
+```
+
+The same as a matrix:
 
 ```math
 \begin{bmatrix} \omega_{fl} \\ \omega_{fr} \\ \omega_{rl} \\ \omega_{rr} \end{bmatrix}
@@ -57,6 +67,16 @@ The rear wheels turn with 14.25 and 10.75 rad/s. So the front left wheel nearly 
 ## From wheel speeds to robot speed
 
 There are four wheels but only three unknown speeds. The least squares solution (the pseudoinverse) is the forward kinematics:
+
+```math
+\begin{aligned}
+v_x &= \frac{r}{4}\,(\omega_{fl} + \omega_{fr} + \omega_{rl} + \omega_{rr}) \\
+v_y &= \frac{r}{4}\,(-\omega_{fl} + \omega_{fr} + \omega_{rl} - \omega_{rr}) \\
+\omega_z &= \frac{r}{4k}\,(-\omega_{fl} + \omega_{fr} - \omega_{rl} + \omega_{rr})
+\end{aligned}
+```
+
+The same as a matrix:
 
 ```math
 \begin{bmatrix} v_x \\ v_y \\ \omega_z \end{bmatrix}

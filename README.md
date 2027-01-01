@@ -97,24 +97,22 @@ Nobody has built this robot yet, it only exists in CAD and in Gazebo. If you wan
 The rollers sit at 45°, and that is why the robot can move in any direction without steering. To get the four wheel speeds from the speed of the robot:
 
 ```math
-\begin{bmatrix} \omega_{fl} \\ \omega_{fr} \\ \omega_{rl} \\ \omega_{rr} \end{bmatrix}
-= \frac{1}{r}
-\begin{bmatrix} 1 & -1 & -(l_x + l_y) \\ 1 & 1 & (l_x + l_y) \\ 1 & 1 & -(l_x + l_y) \\ 1 & -1 & (l_x + l_y) \end{bmatrix}
-\begin{bmatrix} v_x \\ v_y \\ \omega_z \end{bmatrix}
+\begin{aligned}
+\omega_{fl} &= \frac{1}{r}\,\big(v_x - v_y - (l_x + l_y)\,\omega_z\big) \\
+\omega_{fr} &= \frac{1}{r}\,\big(v_x + v_y + (l_x + l_y)\,\omega_z\big) \\
+\omega_{rl} &= \frac{1}{r}\,\big(v_x + v_y - (l_x + l_y)\,\omega_z\big) \\
+\omega_{rr} &= \frac{1}{r}\,\big(v_x - v_y + (l_x + l_y)\,\omega_z\big)
+\end{aligned}
 ```
 
 And back, from the wheel speeds to the speed of the robot:
 
 ```math
-v_x = \frac{r}{4}\,(\omega_{fl} + \omega_{fr} + \omega_{rl} + \omega_{rr})
-```
-
-```math
-v_y = \frac{r}{4}\,(-\omega_{fl} + \omega_{fr} + \omega_{rl} - \omega_{rr})
-```
-
-```math
-\omega_z = \frac{r}{4\,(l_x + l_y)}\,(-\omega_{fl} + \omega_{fr} - \omega_{rl} + \omega_{rr})
+\begin{aligned}
+v_x &= \frac{r}{4}\,(\omega_{fl} + \omega_{fr} + \omega_{rl} + \omega_{rr}) \\
+v_y &= \frac{r}{4}\,(-\omega_{fl} + \omega_{fr} + \omega_{rl} - \omega_{rr}) \\
+\omega_z &= \frac{r}{4\,(l_x + l_y)}\,(-\omega_{fl} + \omega_{fr} - \omega_{rl} + \omega_{rr})
+\end{aligned}
 ```
 
 $v_x$ is forward, $v_y$ is to the left and $\omega_z$ is turning to the left. The wheels are front left, front right, rear left and rear right. On this robot $r = 0.04$ m, $l_x = 0.10$ m and $l_y = 0.13$ m. Where the equations come from, odometry and the speed limit are in [docs/mecanum.md](docs/mecanum.md).
