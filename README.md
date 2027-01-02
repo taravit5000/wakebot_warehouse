@@ -146,6 +146,15 @@ Each one is made from one settings file, so you can [make your own](docs/make-a-
 
 **Next:** a robot arm with MoveIt 2, example programs for Nav2 and SLAM, and building the real robot.
 
+## Where the ideas come from
+
+| From | In this project |
+|---|---|
+| Robotics | SLAM, Nav2, cameras and lidar |
+| Mechanics | the wheel equations and the CAD model |
+| Industrial engineering | marked roads, shelves, work areas and box labels |
+| Robot competitions such as ABU Robocon and FTC | Mecanum wheels and missions with a clock |
+
 ## Who made this
 
 I'm [Taravit](https://github.com/taravit5000), and I made this project with [Claude](https://claude.ai), the AI assistant from Anthropic. I came up with the idea, decided what the robot and the warehouses should be like, and tried it out on my own PC.

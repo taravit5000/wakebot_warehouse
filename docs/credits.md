@@ -2,6 +2,8 @@
 
 Made by [Taravit](https://github.com/taravit5000) with [Claude](https://claude.ai), the AI assistant from Anthropic.
 
+Some ideas come from robot competitions such as ABU Robocon and the FIRST Tech Challenge (FTC). This is not an official project of either.
+
 | | License |
 |---|---|
 | Code, robot, CAD files, warehouses, textures, signs and sounds: made for this project. Bought parts, such as the motors, the lidar and the computer, are drawn in a simple way with their usual sizes | Apache 2.0 |
