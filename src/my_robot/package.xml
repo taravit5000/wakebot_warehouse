@@ -2,7 +2,7 @@
 <package format="3">
   <name>my_robot</name>
   <version>0.1.0</version>
-  <description>Your own package: six lessons where you write the brain of the robot</description>
+  <description>Your own package: six small programs for the robot, ready for your code</description>
   <maintainer email="you@example.com">Your name</maintainer>
   <license>Apache-2.0</license>
   <exec_depend>rclpy</exec_depend>

@@ -119,7 +119,7 @@ After *again*, the odometry does not go back to zero.
 | `src/wakebot_description` | the robot: URDF, 3D shapes, controllers |
 | `src/wakebot_screen` | the dot screen on the robot and on the wall |
 | `src/wakebot_sound` | the live sound: motors, knocks, floors |
-| `src/my_robot` | your own package: [six lessons](lessons.md) |
+| `src/my_robot` | your own package: [six ideas to try](ideas.md) |
 | `setup.bash`, `pixi.toml`, `tools` | they get ROS 2 Jazzy for computers that don't have it. With your own ROS 2 Jazzy you don't need them |
 
 Each built map has `scene.json`: all zones, stops, lines, boxes and obstacles as numbers. `products.csv` has the boxes as a table, `map.yaml` is the map for Nav2.

@@ -52,11 +52,11 @@ To see all programs and topics as a picture: `ros2 run rqt_graph rqt_graph`
 
 ## 3. Your first program (20 minutes)
 
-Now your own code drives. The package `my_robot` in the folder `src` is yours. Open `src/my_robot/my_robot/lesson_1.py` in an editor, look for `YOUR CODE`, and write the three missing parts. [Lesson 1](lessons.md#lesson-1-a-publisher) explains every one.
+Now your own code drives. The package `my_robot` in the folder `src` is yours. Open `src/my_robot/my_robot/drive_to_place.py` in an editor, look for `YOUR CODE`, and write the three missing parts. [This page](ideas.md#1-drive-to-a-place) explains every one.
 
 ```bash
 colcon build --symlink-install --packages-select my_robot
-ros2 run my_robot lesson_1
+ros2 run my_robot drive_to_place
 ```
 
 `ros2 run` starts one program from one package. With `--symlink-install` you build only one time: after that, save your file and run it again.
@@ -88,10 +88,10 @@ It says hello. Everything in it is yours. The official [ROS 2 tutorials](https:/
 
 ## What next?
 
-| You want to learn | Try this |
+| You like | Try this |
 |---|---|
-| ROS 2 in Python, step by step | The [six lessons](lessons.md) |
-| Control | Make your line follower of lesson 4 faster without losing the line |
+| ROS 2 in Python | The [six ideas](ideas.md) |
+| Control | Make `follow_line` faster without losing the line |
 | Vision | Every box has an AprilTag. Find a box of group C with OpenCV: [how big the labels are](boxes.md) |
 | Grippers and arms | Design two fingers for box M: [sizes and grip force](boxes.md) |
 | Navigation | `ros2 launch wakebot_warehouse medium.launch.py nav:=true`: a closed aisle, and carts in the way |

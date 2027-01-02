@@ -1,14 +1,14 @@
-"""Lesson 6: a state machine. Your robot wins mission 3, and nobody touches it.
+"""Uses a state machine. Your robot wins mission 3, and nobody touches it.
 
 Terminal 1:   ros2 launch wakebot_warehouse easy.launch.py game:=true keys:=code mission:=3
-Terminal 2:   ros2 run my_robot lesson_6
+Terminal 2:   ros2 run my_robot full_job
 
 The mission: RECEIVING, then PACKING, then SHIPPING. The referee tells the next place on the topic "game/state".
 A robot with a job always knows what it is doing now: its state. Here there are four:
 
     WAIT --> ROAD (drive along the road) --> ENTER (drive in to the place) --> LEAVE (back to the road) --> ROAD ...
 
-Three parts are missing: look for YOUR CODE. Hints: docs/lessons.md
+Three parts are missing: look for YOUR CODE. Hints: docs/ideas.md
 """
 
 import json
@@ -26,9 +26,9 @@ PLACES = {"Z01": (2.35, 2.2), "Z04": (11.1, 2.0), "Z05": (14.0, 2.0)}  # metres 
 FASTEST = 1.0  # m/s
 
 
-class Lesson6(Node):
+class FullJob(Node):
     def __init__(self):
-        super().__init__("lesson_6", parameter_overrides=[Parameter("use_sim_time", value=True)])
+        super().__init__("full_job", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.publisher = self.create_publisher(TwistStamped, "cmd_vel", 10)
         self.position = Position()
         self.state, self.goal, self.finished = "WAIT", None, False
@@ -75,7 +75,7 @@ class Lesson6(Node):
         return self.position.x, self.position.y
 
     def drive_to(self, x, y):
-        """The P controller from lesson 2."""
+        """The P controller from stop_at_point."""
         message = TwistStamped()
         message.header.stamp = self.get_clock().now().to_msg()
         message.twist.linear.x, message.twist.linear.y = (
@@ -88,7 +88,7 @@ class Lesson6(Node):
 def main(args=None):
     rclpy.init(args=args)
     try:
-        rclpy.spin(Lesson6())
+        rclpy.spin(FullJob())
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     rclpy.try_shutdown()

@@ -1,4 +1,4 @@
-"""The lessons must start, also when you have not written anything yet. Run it with: colcon test"""
+"""The programs must start, also when you have not written anything yet. Run it with: colcon test"""
 
 import importlib
 import os
@@ -6,10 +6,10 @@ import os
 import pytest
 
 HERE = os.path.join(os.path.dirname(__file__), "..", "my_robot")
-LESSONS = sorted(f[:-3] for f in os.listdir(HERE) if f.startswith("lesson_"))
+PROGRAMS = sorted(f[:-3] for f in os.listdir(HERE) if f.endswith(".py") and f not in ("__init__.py", "position.py"))
 
 
-@pytest.mark.parametrize("name", LESSONS)
+@pytest.mark.parametrize("name", PROGRAMS)
 def test_python_understands_the_file(name):
     assert callable(importlib.import_module(f"my_robot.{name}").main)
 

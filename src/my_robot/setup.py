@@ -4,7 +4,7 @@ from glob import glob
 from setuptools import find_packages, setup
 
 package_name = "my_robot"
-lessons = sorted(os.path.splitext(os.path.basename(f))[0] for f in glob("my_robot/lesson_*.py"))
+programs = sorted(os.path.splitext(os.path.basename(f))[0] for f in glob("my_robot/[a-z]*.py") if "position" not in f)
 
 setup(
     name=package_name,
@@ -20,10 +20,10 @@ setup(
     zip_safe=True,
     maintainer="Your name",
     maintainer_email="you@example.com",
-    description="Your own package: six lessons where you write the brain of the robot",
+    description="Your own package: six small programs for the robot, ready for your code",
     license="Apache-2.0",
-    # ros2 run my_robot NAME   starts the function main() in this file. For a new file, add a line here
+    # ros2 run my_robot NAME   starts the function main() in this file. A new file in the folder my_robot is found by itself
     entry_points={
-        "console_scripts": [f"{name} = my_robot.{name}:main" for name in lessons],
+        "console_scripts": [f"{name} = my_robot.{name}:main" for name in programs],
     },
 )

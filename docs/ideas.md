@@ -1,8 +1,8 @@
-# Six lessons
+# Ideas to try
 
-The warehouse and the robot work, but nothing drives the robot yet. You write that part in Python, in the package `src/my_robot`. Change whatever you like in there.
+The warehouse and the robot work, but nothing drives the robot yet. Here are six ideas for programs that do. I started each one for you in the package `src/my_robot`. Finish them, change them, or delete them and write your own.
 
-In every lesson file, look for `YOUR CODE`. There are three or four such places, often only one line each. Everything else is already there, so that you can read how a whole program looks.
+In every file, look for `YOUR CODE`. There are three or four such places, often only one line each. Pick the idea you like, you don't have to start with the first one.
 
 ## Before you start
 
@@ -16,19 +16,21 @@ colcon build --symlink-install --packages-select my_robot
 
 With `--symlink-install` you don't need to build again after every change. Save the file, and run it.
 
-For every lesson you need two terminals, both after `source install/setup.bash`:
+You need two terminals, both after `source install/setup.bash`:
 
 | Terminal 1 | Terminal 2 |
 |---|---|
-| `ros2 launch wakebot_warehouse easy.launch.py` | `ros2 run my_robot lesson_1` |
+| `ros2 launch wakebot_warehouse easy.launch.py` | `ros2 run my_robot drive_to_place` |
 
 Start the warehouse again (Ctrl+C, then the same command) when the robot should stand at its charger again.
 
-**Stuck?** First look what really happens: `ros2 topic list`, `ros2 topic echo /cmd_vel`, `ros2 node info /lesson_2`. Then open the hints. They are closed, so that you can try first.
+**Stuck?** First look what really happens: `ros2 topic list`, `ros2 topic echo /cmd_vel`, `ros2 node info /stop_at_point`. Then open the hints. They are closed, in case you want to try first.
 
-## Lesson 1: a publisher
+## 1. Drive to a place
 
-File: `src/my_robot/my_robot/lesson_1.py`. The robot drives to RECEIVING: 2.35 m ahead, then 2.15 m to the left.
+Uses a publisher.
+
+File: `src/my_robot/my_robot/drive_to_place.py`. The robot drives to RECEIVING: 2.35 m ahead, then 2.15 m to the left.
 
 A ROS 2 program is a **node**. Nodes talk over **topics**. Who sends is a **publisher**. The wheels listen to the topic `/cmd_vel`, and the messages there have the type `TwistStamped`: a speed in m/s, with a time stamp.
 
@@ -57,15 +59,17 @@ Every node has the function `self.create_publisher(TYPE, "topic", QUEUE)`. The q
 Two lines. First forward with speed 0.5: 2.35 / 0.5 = 4.7 seconds. Then to the left.
 </details>
 
-**You did it when** the robot stands inside the blue field of RECEIVING.
+**It works when** the robot stands inside the blue field of RECEIVING.
 
-**Harder:** drive a square without turning. Then a circle (you need `twist.angular.z`).
+**Go further:** drive a square without turning. Then a circle (you need `twist.angular.z`).
 
-**Think:** where exactly did it stop? Do it three times. Counting seconds is not very exact, and when a wheel slips, the robot does not notice. That is why lesson 2 exists.
+Where exactly did it stop? Run it three times. Counting seconds is not very exact, and when a wheel slips, the robot does not notice. The next idea fixes that.
 
-## Lesson 2: a subscriber
+## 2. Stop at the exact point
 
-File: `lesson_2.py`. The same way, but now the robot knows where it is.
+Uses a subscriber and a P controller.
+
+File: `stop_at_point.py`. The same way, but now the robot knows where it is.
 
 Who listens is a **subscriber**. The topic `/odom` tells how far the wheels have turned: the **odometry**. Every time when a message comes, ROS 2 calls your function. Such a function is a **callback**.
 
@@ -94,13 +98,15 @@ Target minus position, one time for x (ahead) and one time for y (left).
 `limit(KP * ahead)`, and the same for the side.
 </details>
 
-**You did it when** the terminal says "Target 2 reached", and the robot stands within 3 cm.
+**It works when** the terminal says "Target 2 reached", and the robot stands within 3 cm.
 
-**Harder:** try KP = 0.3, 1.5, 5 and 15. Which one is slow? When does the robot shake? Plot it while it drives: `ros2 run rqt_plot rqt_plot /odom/pose/pose/position/x`
+**Go further:** try KP = 0.3, 1.5, 5 and 15. Which one is slow? When does the robot shake? Plot it while it drives: `ros2 run rqt_plot rqt_plot /odom/pose/pose/position/x`
 
-## Lesson 3: the lidar
+## 3. Drive around boxes
 
-File: `lesson_3.py`. Two big boxes stand on the road. The robot drives around them.
+Uses the lidar.
+
+File: `avoid_boxes.py`. Two big boxes stand on the road. The robot drives around them.
 
 ```bash
 ros2 run wakebot_warehouse add_box L 3 0
@@ -128,13 +134,15 @@ Go through all points. Keep those with `ahead > 0` and `abs(left) < HALF`. Take 
 When `self.side` is 0, choose: `self.room(points, 1)` tells how much room is at the left, `self.room(points, -1)` at the right. Then return a slow speed forward (0 when `free` is less than 0.45) and `0.35 * self.side` to the side.
 </details>
 
-**You did it when** the robot is at the 8 m mark, and both boxes still stand in their place.
+**It works when** the robot is at the 8 m mark, and both boxes still stand in their place.
 
-**Harder:** add a third box. Then open `medium.launch.py`: there, carts drive on the road.
+**Go further:** add a third box. Then open `medium.launch.py`: there, carts drive on the road.
 
-## Lesson 4: the camera
+## 4. Follow the blue line
 
-File: `lesson_4.py`. The robot follows the blue line to the end of the road.
+Uses the camera, OpenCV and a PD controller.
+
+File: `follow_line.py`. The robot follows the blue line to the end of the road.
 
 See what the robot sees:
 
@@ -163,13 +171,15 @@ A picture is a table of numbers. **OpenCV** finds the blue ones. The steering is
 `KP * error + KD * (error - self.last_error) / dt`
 </details>
 
-**You did it when** the robot drives the whole road, 14 m, and says "The line ends here".
+**It works when** the robot drives the whole road, 14 m, and says "The line ends here".
 
-**Harder:** set KD to 0 and make SPEED 1.0. What happens? Then find numbers that work at 1.5 m/s. And then: turn into aisle A. At a fork, the blue gets wider on one side.
+**Go further:** set KD to 0 and make SPEED 1.0. What happens? Then find numbers that work at 1.5 m/s. And then: turn into aisle A. At a fork, the blue gets wider on one side.
 
-## Lesson 5: a service, a parameter and a launch file
+## 5. Wait for an order
 
-Files: `lesson_5.py` and `launch/my_robot.launch.py`. The robot waits until you call it.
+Uses a service, a parameter and a launch file.
+
+Files: `wait_for_order.py` and `launch/my_robot.launch.py`. The robot waits until you call it.
 
 A topic is like a radio. A **service** is like a phone call: one question, one answer. A **parameter** is a number that you can change from outside, while the program runs. A **launch file** starts many programs with one command.
 
@@ -181,7 +191,7 @@ A topic is like a radio. A **service** is like a phone call: one question, one a
 ```bash
 ros2 launch my_robot my_robot.launch.py
 ros2 service call /go std_srvs/srv/Trigger          # in a third terminal
-ros2 param set /lesson_5 speed 1.5                  # while it drives
+ros2 param set /wait_for_order speed 1.5                  # while it drives
 ```
 
 <details><summary>Hint for 1 and 2</summary>
@@ -196,16 +206,18 @@ An empty list counts as False. So `if self.todo:` means: there is still somethin
 
 <details><summary>Hint for 4</summary>
 
-`Node(package="my_robot", executable="lesson_5", output="screen", parameters=[{"speed": 0.8}])`
+`Node(package="my_robot", executable="wait_for_order", output="screen", parameters=[{"speed": 0.8}])`
 </details>
 
-**You did it when** the robot drives to RECEIVING and back to the charger, and says that it is busy when you call it a second time.
+**It works when** the robot drives to RECEIVING and back to the charger, and says that it is busy when you call it a second time.
 
-**Harder:** a second service `stop`. Then a service that takes the name of a place. For that you make your own service type.
+**Go further:** a second service `stop`. Then a service that takes the name of a place. For that you make your own service type.
 
-## Lesson 6: a state machine
+## 6. Do a whole job
 
-File: `lesson_6.py`. Now the robot does a whole job: RECEIVING, then PACKING, then SHIPPING. Here the warehouse plays referee. With `keys:=code`, nobody can drive except your program:
+Uses a state machine.
+
+File: `full_job.py`. Now the robot does a whole job: RECEIVING, then PACKING, then SHIPPING. Here the warehouse plays referee. With `keys:=code`, nobody can drive except your program:
 
 ```bash
 ros2 launch wakebot_warehouse easy.launch.py game:=true keys:=code mission:=3
@@ -237,10 +249,15 @@ One `if` for every arrow in the picture, for example:
 In ENTER it is `along, inside`. In LEAVE the robot goes straight back: `self.position.x, 0.0`
 </details>
 
-**You did it when** the note in the window says "Done". Can your robot do it in less than 30 seconds?
+**It works when** the note in the window says "Done". Can your robot do it in less than 30 seconds?
 
-**Harder:** put a box on the road and use your code from lesson 3. Then use the camera from lesson 4 instead of the odometry. Then the medium warehouse. Now it is a real robot program.
+**Go further:** put a box on the road and use your code from `avoid_boxes`. Then use the camera from `follow_line` instead of the odometry. Then the medium warehouse. Now it is a real robot program.
 
-## After the lessons
+## More ideas
 
-Nav2 and SLAM do many of these things for you. Now you understand what they do inside: [let it plan](first-steps.md#4-let-it-plan-10-minutes).
+- Let Nav2 and SLAM do the work: [let it plan](first-steps.md#4-let-it-plan-10-minutes)
+- Compare A*, Dijkstra, Theta* and Smac 2D: [change one setting](algorithms.md#change-one-setting)
+- Write something that is not here yet, for example a Kalman filter, RRT* or frontier exploration: [the list](algorithms.md#ideas-to-write-yourself)
+- [Build your own warehouse](make-a-map.md), or [use your own robot](own-robot.md)
+
+Do you have a better idea? [Tell me](https://github.com/taravit5000/wakebot_warehouse/issues/new/choose).

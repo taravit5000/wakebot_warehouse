@@ -25,14 +25,14 @@ ros2 launch wakebot_warehouse medium.launch.py nav:=true
 
 The settings of Nav2 and SLAM are in [`src/wakebot_warehouse/config`](../src/wakebot_warehouse/config).
 
-## You write them in the lessons
+## Started for you, you finish it
 
-| Algorithm | Lesson |
+| Algorithm | Idea |
 |---|---|
-| P controller | [2](lessons.md#lesson-2-a-subscriber) |
-| Obstacle avoidance with the lidar | [3](lessons.md#lesson-3-the-lidar) |
-| Colour detection with OpenCV, PD controller | [4](lessons.md#lesson-4-the-camera) |
-| State machine | [6](lessons.md#lesson-6-a-state-machine) |
+| P controller | [Stop at the exact point](ideas.md#2-stop-at-the-exact-point) |
+| Obstacle avoidance with the lidar | [Drive around boxes](ideas.md#3-drive-around-boxes) |
+| Colour detection with OpenCV, PD controller | [Follow the blue line](ideas.md#4-follow-the-blue-line) |
+| State machine | [Do a whole job](ideas.md#6-do-a-whole-job) |
 
 ## Change one setting
 

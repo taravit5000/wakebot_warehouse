@@ -1,11 +1,11 @@
-"""Lesson 5: a service, a parameter and a launch file. A robot that waits for your order.
+"""Uses a service, a parameter and a launch file. A robot that waits for your order.
 
 Terminal 1:   ros2 launch wakebot_warehouse easy.launch.py
 Terminal 2:   ros2 launch my_robot my_robot.launch.py
 Terminal 3:   ros2 service call /go std_srvs/srv/Trigger
 
 A topic is like a radio: everybody can listen. A service is like a phone call: one question, one answer.
-Three parts are missing here, and one in launch/my_robot.launch.py. Hints: docs/lessons.md
+Three parts are missing here, and one in launch/my_robot.launch.py. Hints: docs/ideas.md
 """
 
 import math
@@ -23,9 +23,9 @@ from std_srvs.srv import Trigger
 ROUTE = [(2.35, 0.0), (2.35, 2.15), (2.35, 0.0), (0.0, 0.0)]  # to RECEIVING, and back to the charger
 
 
-class Lesson5(Node):
+class WaitForOrder(Node):
     def __init__(self):
-        super().__init__("lesson_5", parameter_overrides=[Parameter("use_sim_time", value=True)])
+        super().__init__("wait_for_order", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.publisher = self.create_publisher(TwistStamped, "cmd_vel", 10)
         self.create_subscription(Odometry, "odom", self.on_odom, 10)
         self.position, self.todo = Position(), []  # todo: the places that are still to visit
@@ -35,7 +35,7 @@ class Lesson5(Node):
         # YOUR CODE 2: make a service. Type: Trigger, name: "go", it calls self.on_go
         self.service = None
         if self.service is None or not self.has_parameter("speed"):
-            sys.exit("The robot waits for your code: open src/my_robot/my_robot/lesson_5.py")
+            sys.exit("The robot waits for your code: open src/my_robot/my_robot/wait_for_order.py")
         self.get_logger().info("Ready. Call me: ros2 service call /go std_srvs/srv/Trigger")
 
     def on_go(self, request, response):
@@ -70,7 +70,7 @@ class Lesson5(Node):
 def main(args=None):
     rclpy.init(args=args)
     try:
-        rclpy.spin(Lesson5())
+        rclpy.spin(WaitForOrder())
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     rclpy.try_shutdown()

@@ -1,4 +1,4 @@
-"""Given: where the robot is, seen from the place where your program started. Lessons 2, 3, 5 and 6 use it."""
+"""Given: where the robot is, seen from the place where your program started. Most of the programs here use it."""
 
 import math
 

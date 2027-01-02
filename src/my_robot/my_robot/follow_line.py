@@ -1,10 +1,10 @@
-"""Lesson 4: the camera. Follow the blue line to the end of the road.
+"""Use the camera. Follow the blue line to the end of the road.
 
 Terminal 1:   ros2 launch wakebot_warehouse easy.launch.py
-Terminal 2:   ros2 run my_robot lesson_4
+Terminal 2:   ros2 run my_robot follow_line
 
 A picture is a big table of numbers: for example 480 rows, 640 columns, 3 colours. OpenCV finds the blue ones.
-Three parts are missing: look for YOUR CODE. Hints: docs/lessons.md
+Three parts are missing: look for YOUR CODE. Hints: docs/ideas.md
 """
 
 import cv2
@@ -21,9 +21,9 @@ SPEED = 0.4  # m/s
 KP, KD = 1.6, 0.12
 
 
-class Lesson4(Node):
+class FollowLine(Node):
     def __init__(self):
-        super().__init__("lesson_4", parameter_overrides=[Parameter("use_sim_time", value=True)])
+        super().__init__("follow_line", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.publisher = self.create_publisher(TwistStamped, "cmd_vel", 10)
         self.create_subscription(Image, "camera/image", self.on_picture, qos_profile_sensor_data)
         self.line = self.width = None  # the column of the line in the last picture, and its width
@@ -86,7 +86,7 @@ class Lesson4(Node):
 def main(args=None):
     rclpy.init(args=args)
     try:
-        rclpy.spin(Lesson4())
+        rclpy.spin(FollowLine())
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     rclpy.try_shutdown()

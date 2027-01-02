@@ -1,10 +1,10 @@
-"""Lesson 2: a subscriber. Stop exactly at the right place.
+"""Stop exactly at the right place. Uses a subscriber.
 
 Terminal 1:   ros2 launch wakebot_warehouse easy.launch.py
-Terminal 2:   ros2 run my_robot lesson_2
+Terminal 2:   ros2 run my_robot stop_at_point
 
-In lesson 1 the robot counted seconds. Now it listens to its wheels: the topic "odom" tells where it is.
-Three parts are missing: look for YOUR CODE. Hints: docs/lessons.md
+In drive_to_place the robot counted seconds. Now it listens to its wheels: the topic "odom" tells where it is.
+Three parts are missing: look for YOUR CODE. Hints: docs/ideas.md
 """
 
 import math
@@ -27,15 +27,15 @@ def limit(speed):
     return max(-FASTEST, min(FASTEST, speed))
 
 
-class Lesson2(Node):
+class StopAtPoint(Node):
     def __init__(self):
-        super().__init__("lesson_2", parameter_overrides=[Parameter("use_sim_time", value=True)])
+        super().__init__("stop_at_point", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.publisher = self.create_publisher(TwistStamped, "cmd_vel", 10)
         self.position, self.number = Position(), 0
         # YOUR CODE 1: make a subscription. Type: Odometry, topic: "odom", it calls self.on_odom, queue: 10
         self.subscription = None
         if self.subscription is None:
-            sys.exit("The robot waits for your code: open src/my_robot/my_robot/lesson_2.py")
+            sys.exit("The robot waits for your code: open src/my_robot/my_robot/stop_at_point.py")
 
     def on_odom(self, message):
         """ROS 2 calls this every time when the wheels send a new position."""
@@ -71,7 +71,7 @@ class Lesson2(Node):
 def main(args=None):
     rclpy.init(args=args)
     try:
-        rclpy.spin(Lesson2())
+        rclpy.spin(StopAtPoint())
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     rclpy.try_shutdown()

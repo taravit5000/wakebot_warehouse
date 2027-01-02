@@ -2,7 +2,7 @@
 """Between your commands and the wheels of the robot.
 
 Everything that speaks normal ROS 2 can drive the robot with /cmd_vel: Nav2, your code, a joystick, teleop_twist_keyboard.
-Both usual message types work: TwistStamped (new) and Twist (older programs and most lessons).
+Both usual message types work: TwistStamped (new) and Twist (older programs and most tutorials).
 The keys of the Gazebo window use /cmd_vel_key and always win. The speed changes gently, and the robot stops when the
 commands stop.
 """

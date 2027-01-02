@@ -1,9 +1,9 @@
 ---
 name: Idea
-about: A new warehouse, lesson or feature
+about: A new warehouse, program or feature
 ---
 **What should it do?**
 
-**Who learns something from it, and what?**
+**Why is it useful?**
 
-**Do you want to build it yourself?** (We help you.)
+**Do you want to build it yourself?** (I'm happy to help.)

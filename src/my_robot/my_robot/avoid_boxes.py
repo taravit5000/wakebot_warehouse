@@ -1,12 +1,12 @@
-"""Lesson 3: the lidar. Drive down the road, around the boxes, and touch nothing.
+"""Use the lidar. Drive down the road, around the boxes, and touch nothing.
 
 Terminal 1:   ros2 launch wakebot_warehouse easy.launch.py
 Terminal 2:   ros2 run wakebot_warehouse add_box L 3 0
               ros2 run wakebot_warehouse add_box L 5 0.2
-              ros2 run my_robot lesson_3
+              ros2 run my_robot avoid_boxes
 
 The lidar measures the distance all around, 10 times per second, on the topic "scan".
-Three parts are missing: look for YOUR CODE. Hints: docs/lessons.md
+Three parts are missing: look for YOUR CODE. Hints: docs/ideas.md
 """
 
 import math
@@ -26,9 +26,9 @@ SPEED = 0.4  # m/s
 HALF = 0.28  # m: half of the robot (0.19), and 9 cm of room
 
 
-class Lesson3(Node):
+class AvoidBoxes(Node):
     def __init__(self):
-        super().__init__("lesson_3", parameter_overrides=[Parameter("use_sim_time", value=True)])
+        super().__init__("avoid_boxes", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.publisher = self.create_publisher(TwistStamped, "cmd_vel", 10)
         self.position = Position()
         self.side = 0  # to which side the robot goes around a box: 1 left, -1 right, 0 no box
@@ -88,7 +88,7 @@ class Lesson3(Node):
 def main(args=None):
     rclpy.init(args=args)
     try:
-        rclpy.spin(Lesson3())
+        rclpy.spin(AvoidBoxes())
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     rclpy.try_shutdown()

@@ -1,6 +1,6 @@
 # Change the environment (optional)
 
-The project has three warehouses: easy, medium and hard. If you want a different one, copy a settings file and change the numbers. The 3D world is then built for you. You don't need this for the lessons.
+The project has three warehouses: easy, medium and hard. If you want a different one, copy a settings file and change the numbers. The 3D world is then built for you. You don't need this to start.
 
 <img src="media/easy_small.jpg" alt="The easy warehouse: 2 aisles, day" width="49%"> <img src="media/hard_small.jpg" alt="The hard warehouse: 6 aisles, night" width="49%">
 
